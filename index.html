@@ -359,127 +359,12 @@ for(const b of document.querySelectorAll('#slots button'))b.addEventListener('po
  if(!k)open=!open;else if(k==='wood'){if(kit.wood)holding=!holding;else toast('No firewood yet')}
  else if(k==='torch'){if(kit.torch)torchOn=!torchOn;else toast('No torch yet')}else if(kit[k])eatFromBag(k);else toast('None yet');showKit()});
 $('use').addEventListener('pointerdown',e=>{e.preventDefault();useWood()});
-// level 1: find your two friends from the real world
-const friends=[],camp={x:30,z:-34};let found=false;
-for(let i=0;i<400&&obst.some(o=>Math.hypot(camp.x-o.x,camp.z-o.z)<o.r+2.5);i++){const a=i*2.4;camp.x=30+Math.cos(a)*(1+i*0.04);camp.z=-34+Math.sin(a)*(1+i*0.04)}
-let fpx=null,fpz=null,fmv=0,fpsd=0,lastFight=-99,archClips=null;
-(async()=>{while(!ready)await new Promise(r=>setTimeout(r,150));await loadData('friends.js');
-Object.keys(FRIENDS).forEach((name,i)=>gunz(FRIENDS[name]).then(buf=>{
- const m=new THREE.FBXLoader().parse(buf,''),grp=new THREE.Group();m.updateMatrixWorld(true);
- const y=n=>wp(m.getObjectByName('mixamorig'+n)).y,k=1.65/(y('HeadTop_End')-y('LeftToeBase'));m.scale.multiplyScalar(k);m.updateMatrixWorld(true);m.position.y-=y('LeftToeBase')-0.03;
- m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;for(const t of [].concat(o.material)){t.normalMap=t.specularMap=null;if(t.specular)t.specular.setHex(0x111111);if(t.map){t.alphaTest=0.3;t.transparent=false}t.needsUpdate=true}}});
- grp.add(m);const a=i*2.1;grp.position.set(camp.x+Math.cos(a)*1.3,0,camp.z+Math.sin(a)*1.3);grp.rotation.y=Math.atan2(-Math.cos(a),-Math.sin(a));scene.add(grp);friends.push({name,grp,i})
-}).catch(e=>{console.warn(e);toast(name+' failed to load')}));
-// Erika the archer: in a battle she plays the draw-arrow clip, then the shooting clip on loop
-Promise.all([gunz(ARCHER.draw),gunz(ARCHER.shoot)]).then(([a,b])=>{const ld=new THREE.FBXLoader(),fix=g=>{const c=g.animations[0];
-  for(const t of c.tracks){t.name=t.name.replace(/^mixamorig\d*:?/,'mixamorig');if(t.name==='mixamorigHips.position')for(let i=0;i<t.values.length;i++)t.values[i]*=0.988}return c};
- archClips={draw:fix(ld.parse(a,'')),shoot:fix(ld.parse(b,''))}}).catch(e=>console.warn('archer clips',e));
-})().catch(e=>{console.warn(e);toast('Friends failed to load')});
-// Erika's arrows: they fly, drop slightly, stick where they land and hurt villagers
-const arrows=[],arrowG=new THREE.CylinderGeometry(0.03,0.03,0.9,6).rotateX(Math.PI/2),tipG=new THREE.ConeGeometry(0.08,0.2,6).rotateX(Math.PI/2),
-  arrowM=new THREE.MeshLambertMaterial({color:0xe0b060}),tipM=new THREE.MeshLambertMaterial({color:0x9aa0a6});
-const hostile=n=>!n.duty&&n.angry>0&&n.mode!=='down'&&n.mode!=='getup';
-function fireArrow(f,tg){
- const m=new THREE.Mesh(arrowG,arrowM),tip=new THREE.Mesh(tipG,tipM);tip.position.z=0.45;m.add(tip);
- const y=f.grp.rotation.y;m.position.set(f.grp.position.x+Math.sin(y)*0.5,1.4,f.grp.position.z+Math.cos(y)*0.5);
- const to=(tg?new THREE.Vector3(tg.grp.position.x,tg.sit?0.8:1.1,tg.grp.position.z):new THREE.Vector3(m.position.x+Math.sin(y)*18,1,m.position.z+Math.cos(y)*18)).sub(m.position),time=to.length()/18,v=to.divideScalar(time);v.y+=4.9*time;
- scene.add(m);arrows.push({m,v,t:0,stuck:false})}
-function arrowStep(dt){
- for(let i=arrows.length-1;i>=0;i--){const a=arrows[i],p=a.m.position;a.t+=dt;
-  if(a.t>(a.stuck?8:3)){scene.remove(a.m);arrows.splice(i,1);continue}
-  if(a.stuck)continue;
-  a.v.y-=9.8*dt;
-  for(let k=0;k<4&&!a.stuck;k++){p.addScaledVector(a.v,dt/4);
-   const n=NPCS.find(n=>!n.duty&&n.mode!=='down'&&n.mode!=='getup'&&p.y<1.9&&Math.hypot(n.grp.position.x-p.x,n.grp.position.z-p.z)<0.4);
-   if(n){const l=Math.hypot(a.v.x,a.v.z)||1,was=n.angry;npcHit(n,1,a.v.x/l,a.v.z/l);n.angry=was; // an arrow does not restart the fight timer
-     scene.remove(a.m);arrows.splice(i,1);break}
-   if(p.y<=0.05||(p.y<2.3&&obst.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<o.r*0.6))){a.stuck=true;a.t=0}}
-  if(!a.stuck)a.m.lookAt(p.x+a.v.x,p.y+a.v.y,p.z+a.v.z)}}
-function archerStep(f,dt,battle){
- if(!archClips)return false;
- if(!f.amx){f.amx=new THREE.AnimationMixer(f.grp);f.aacts={};for(const k of ['draw','shoot']){const a=f.amx.clipAction(archClips[k]);a.setLoop(k==='draw'?THREE.LoopOnce:THREE.LoopRepeat,Infinity);a.clampWhenFinished=k==='draw';f.aacts[k]=a}}
- const A=f.aacts;
- if(battle&&!f.inB){f.inB=true;f.bo=0;f.stage='draw';f.amx.stopAllAction();A.draw.reset();A.draw.setEffectiveWeight(1);A.draw.fadeIn(0.25);A.draw.play()}
- else if(!battle&&f.inB){f.inB=false;f.bo=0.35;A.draw.fadeOut(0.3);A.shoot.fadeOut(0.3)}
- if(f.inB){
-  const p=f.grp.position;let tg=null,bd=30;
-  for(const n of NPCS){if(!hostile(n))continue;const dd=Math.hypot(n.grp.position.x-p.x,n.grp.position.z-p.z);if(dd<bd){bd=dd;tg=n}}
-  const ty=tg?Math.atan2(tg.grp.position.x-p.x,tg.grp.position.z-p.z):P.yaw;
-  f.grp.rotation.y+=angDiff(f.grp.rotation.y,ty)*Math.min(1,6*dt);
-  if(f.stage==='draw'&&A.draw.time>=A.draw.getClip().duration-0.1){f.stage='shoot';A.shoot.reset();A.shoot.setEffectiveWeight(1);A.shoot.play();A.draw.crossFadeTo(A.shoot,0.3,false)}
-  f.amx.update(dt);
-  // one arrow each time the shooting clip passes its halfway point
-  if(f.stage==='shoot'){const half=A.shoot.time>A.shoot.getClip().duration*0.5;if(half&&!f.loosed)fireArrow(f,tg&&Math.abs(angDiff(f.grp.rotation.y,ty))<0.5?tg:null);f.loosed=half}
-  return true}
- if(f.bo>0){f.bo-=dt;f.amx.update(dt);if(f.bo<=0)f.amx.stopAllAction();return true}
- return false}
-function friendStep(dt){
- arrowStep(dt);
- {const ps=fpx===null||dt<=0?0:Math.hypot(P.pos.x-fpx,P.pos.z-fpz)/dt;fpx=P.pos.x;fpz=P.pos.z;fpsd=ps;if(ps>0.5)fmv=0.12;else fmv=Math.max(0,fmv-dt)}
- const fightNow=found&&(['attack','kick','hit','block','roll','dodge'].includes(state)||NPCS.some(n=>(n.angry>0||n.mode==='hit'||n.mode==='down'||n.mode==='getup')&&Math.hypot(n.grp.position.x-P.pos.x,n.grp.position.z-P.pos.z)<12));
- if(fightNow)lastFight=clock.elapsedTime;
- const battleNow=found&&(fightNow||(clock.elapsedTime-lastFight<4&&fmv<=0));
- for(const f of friends){const p=f.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz);
-  if(!found&&started&&d<3){found=true;toast('You found your friends! Level 1 complete')}
-  let moving=false;
-  if(found){const SL=[[-2.1,-1.9],[2.4,-2.7],[-0.5,-4.3]][f.i%3],sy=Math.sin(P.yaw),cy=Math.cos(P.yaw),tw=clock.elapsedTime*0.4+f.i*2.1,
-    sx=SL[0]+Math.sin(tw)*0.45,sb=SL[1]+Math.cos(tw*0.8)*0.4,tx=P.pos.x+cy*sx+sy*sb,tz=P.pos.z-sy*sx+cy*sb,
-    ddx=tx-p.x,ddz=tz-p.z,dd=Math.hypot(ddx,ddz),stay=f.name==='Erika'&&d<9&&(battleNow||f.inB||f.bo>0);
-   if(!stay&&fmv>0&&dd>(f.mv?0.15:0.7)){moving=true;f.mv=true;const tg=Math.min(4.6,Math.max(1.4,fpsd*1.05)+dd*1.2),v=Math.min(dd,tg*dt*(0.96+f.i*0.04));
-     p.x+=ddx/dd*v;p.z+=ddz/dd*v;f.spd=(f.spd||0)+(v/Math.max(dt,0.001)-(f.spd||0))*Math.min(1,10*dt);f.run=f.spd>3.6?true:f.spd<2.8?false:!!f.run;
-     f.grp.rotation.y+=angDiff(f.grp.rotation.y,Math.atan2(ddx,ddz))*Math.min(1,9*dt);
-     for(const o of obst){const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz);if(od<o.r&&od>0.001){p.x=o.x+ox/od*o.r;p.z=o.z+oz/od*o.r}}
-     for(const g of friends)if(g!==f){const gx=p.x-g.grp.position.x,gz=p.z-g.grp.position.z,gd=Math.hypot(gx,gz);if(gd<1.2&&gd>0.001){p.x+=gx/gd*(1.2-gd)*0.5;p.z+=gz/gd*(1.2-gd)*0.5}}}
-   else{f.mv=false;if(!stay){const ty=Math.atan2(dx,dz)+[0.55,-0.6,0.15][f.i%3];f.grp.rotation.y+=angDiff(f.grp.rotation.y,ty)*Math.min(1,6*dt)}}}
-  if(f.name==='Erika'&&archerStep(f,dt,battleNow&&!moving&&d<9)&&!moving)continue;
-   if(moving){if(f.base)for(const n in f.base){const b=f.grp.getObjectByName('mixamorig'+n);if(b)b.quaternion.copy(f.base[n])}npcPose(f,f.run?'run':'walk',clock.elapsedTime+f.i)}else{const bn=n=>f.grp.getObjectByName('mixamorig'+n),yaw=f.grp.rotation.y,left=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));f.grp.updateMatrixWorld(true);
-   // idle breathing: slow chest rise and fall, head stays level, each friend on their own rhythm
-   {const names=['Spine','Spine1','Spine2','Neck','Head','LeftFoot','RightFoot'];
-    if(!f.base){f.base={};for(const n of names){const b=bn(n);if(b)f.base[n]=b.quaternion.clone()}}
-    const t=clock.elapsedTime+f.i*1.9,br=Math.sin(t*1.6),sway=Math.sin(t*0.5),q=new THREE.Quaternion(),qy=new THREE.Quaternion(),X=new THREE.Vector3(1,0,0),Y=new THREE.Vector3(0,1,0);
-    for(const [n,a,s] of [['Spine',0.012,0.004],['Spine1',0.016,0.006],['Spine2',0.02,0.008],['Neck',-0.012,0.02],['Head',-0.018,0.03]]){const b=bn(n);if(!b||!f.base[n])continue;
-     q.setFromAxisAngle(X,a*br);qy.setFromAxisAngle(Y,s*sway);b.quaternion.copy(f.base[n]).multiply(q).multiply(qy)}
-    for(const n of ['LeftFoot','RightFoot']){const b=bn(n);if(b&&f.base[n])b.quaternion.copy(f.base[n])}
-    {const h=bn('Hips');if(h&&f.hb!==undefined)h.position.y=f.hb}
-    f.grp.updateMatrixWorld(true)}
-   f.spd=0;
-    // standing around: heads look about (or toward the speaker / you), hands drift up and move, weight shifts. Before you arrive they also take turns talking.
-    const tt=clock.elapsedTime,talk=!found&&friends.length>1,seg=Math.floor(tt/4.2),spk=talk?(seg*2+(seg%3===0?1:0))%friends.length:-1,me=friends.indexOf(f),ph=f.i*2.37;
-    f.gw=(f.gw||0)+(((me===spk)?1:0)-(f.gw||0))*Math.min(1,6*dt);
-    {let hy,nod;
-     if(talk){const tg=me===spk?friends[(spk+1+(Math.floor(tt/2.1)%2))%friends.length]:friends[spk],wy=Math.atan2(tg.grp.position.x-f.grp.position.x,tg.grp.position.z-f.grp.position.z);
-      hy=Math.max(-1,Math.min(1,angDiff(f.grp.rotation.y,wy)));
-      nod=me===spk?0.07*Math.sin(tt*5.3+f.i)*f.gw:0.16*Math.pow(Math.max(0,Math.sin(tt*1.1+f.i*2.3)),6)}
-     else{const toP=d<14?Math.max(-1,Math.min(1,angDiff(f.grp.rotation.y,Math.atan2(dx,dz)))):0,mix=d<14?0.5+0.5*Math.sin(tt*0.21+ph*3):0,look=0.55*Math.sin(tt*0.43+ph)+0.3*Math.sin(tt*1.13+ph*1.7);
-      hy=Math.max(-1,Math.min(1,toP*mix+look*(1-mix*0.6)));nod=0.07*Math.sin(tt*0.7+ph)+0.05*Math.sin(tt*1.9+ph)}
-     const qa=new THREE.Quaternion(),hd=bn('Head'),nk=bn('Neck'),sp2=bn('Spine2');
-     if(sp2)turn(sp2,qa.setFromAxisAngle(UP,hy*0.15));
-     if(nk)turn(nk,qa.setFromAxisAngle(UP,hy*0.4));
-     if(hd){turn(hd,qa.setFromAxisAngle(UP,hy*0.5));turn(hd,qa.setFromAxisAngle(left,nod))}
-     f.grp.updateMatrixWorld(true)}
-    const gw=f.gw,amp=0.5+0.5*Math.sin(tt*1.3+f.i),fwd=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
-    for(const [S,k] of [['Left',1],['Right',-1]]){const down=side=>left.clone().multiplyScalar(k*side).setY(-1),set=(a,b,v)=>aim(bn(S+a),bn(S+b),v,1);
-     set('UpLeg','Leg',down(0.04+0.03*Math.sin(tt*0.2+ph)*k));set('Leg','Foot',down(0));
-     let ua=down(0.22+0.05*Math.sin(tt*0.8+ph+k)),fa=down(0.1);
-     if(gw>0.01){const s=Math.sin(tt*(k>0?3.1:2.6)+f.i*1.7+(k>0?0.5:2.2))*(0.55+0.45*amp),
-       ug=fwd.clone().multiplyScalar(0.3).addScaledVector(left,k*0.55).setY(-0.55+0.12*s),
-       fg=fwd.clone().multiplyScalar(0.85).addScaledVector(left,k*(-0.1+0.2*s)).setY(0.25+0.45*s);
-       ua=ua.lerp(ug,gw);fa=fa.lerp(fg,gw)}
-     const fw=talk?0:Math.pow(Math.max(0,Math.sin(tt*0.33+ph+k*1.9)),1.5);
-     if(fw>0.01){const s=Math.sin(tt*1.7+ph+k);
-      ua=ua.lerp(fwd.clone().multiplyScalar(0.2).addScaledVector(left,k*0.35).setY(-0.8),fw*0.85);
-      fa=fa.lerp(fwd.clone().multiplyScalar(0.7).addScaledVector(left,k*(-0.2+0.15*s)).setY(0.15+0.2*s),fw*0.85)}
-     set('Arm','ForeArm',ua);set('ForeArm','Hand',fa)}}}
- drawMap()}
 // mini map: north up, whole area
 function drawMap(){const c=$('map').getContext('2d'),to=(x,z)=>[130+x*2.2,130+z*2.2],dot=(x,z,r,col)=>{const [a,b]=to(x,z);c.fillStyle=col;c.beginPath();c.arc(a,b,r,0,6.283);c.fill()};
  c.clearRect(0,0,260,260);
  for(const o of obst)dot(o.x,o.z,2.5,'#4d7a55');
  for(const n of NPCS)dot(n.grp.position.x,n.grp.position.z,3.5,'#d8d8d8');
  for(const f of fires)if(f.flame)dot(f.x,f.z,6,'#ff8c32');
- const near=friends.some(f=>Math.hypot(f.grp.position.x-P.pos.x,f.grp.position.z-P.pos.z)<18);
- if(found||near)for(const f of friends)dot(f.grp.position.x,f.grp.position.z,5,'#57e0ff');
- else{dot(camp.x-5,camp.z+4,28,'rgba(87,224,255,.25)');const [a,b]=to(camp.x-5,camp.z+4);c.fillStyle='#57e0ff';c.font='bold 30px sans-serif';c.textAlign='center';c.fillText('?',a,b+10)}
  const [a,b]=to(P.pos.x,P.pos.z);c.save();c.translate(a,b);c.rotate(Math.PI-P.yaw);c.fillStyle='#ffd23f';c.beginPath();c.moveTo(0,-11);c.lineTo(7,8);c.lineTo(-7,8);c.fill();c.restore()}
 function moveInput(){
   if(stick&&stick.m>0.001)return{x:stick.x,y:stick.y,m:stick.m};
@@ -554,7 +439,7 @@ function update(dt){
     else{if(!blockRel){blockRel=true;if(a.time<0.95)a.time=0.95}if(a.time>=1.2){state='free';blockRel=false;loco=null}}}
   player.position.copy(P.pos);player.rotation.y=P.yaw;
   {const w=atkWin();if(w)for(const n of NPCS)npcTryHit(n,w)}
-  if(mixer)unpose();mixer.update(dt);poseEat();holdStep();torchStep(dt);fireStep(dt);friendStep(dt);npcUpdate(dt);
+  if(mixer)unpose();mixer.update(dt);poseEat();holdStep();torchStep(dt);fireStep(dt);drawMap();npcUpdate(dt);
   // camera
   const hy=P.pos.y;camY+=(hy-camY)*(1-Math.exp(-5*dt));
   const dist=4.3,tgt=new THREE.Vector3(P.pos.x,camY+1.5,P.pos.z);
@@ -689,7 +574,7 @@ async function mkNpc(d){const buf=GZ[d.c]||(GZ[d.c]=await gunz(NPCG[d.c]));
     head:g.scene.getObjectByName('mixamorigHead'),neck:g.scene.getObjectByName('mixamorigNeck')};
   if(!n.sit){n.ob={x:d.x,z:d.z,r:0.75};obst.push(n.ob)}
   NPCS.push(n);npcPick(n)}
-(async()=>{while(!ready)await new Promise(r=>setTimeout(r,150));await loadData('friends.js').catch(()=>{});await loadData('npcs.js');for(const d of NPCD){try{await mkNpc(d)}catch(e){console.warn('npc',e);toast('Villager failed to load: '+(e&&e.message||e))}await new Promise(r=>setTimeout(r,80))}})();
+(async()=>{while(!ready)await new Promise(r=>setTimeout(r,150));await loadData('npcs.js');for(const d of NPCD){try{await mkNpc(d)}catch(e){console.warn('npc',e);toast('Villager failed to load: '+(e&&e.message||e))}await new Promise(r=>setTimeout(r,80))}})();
 function atkWin(){
   if(state==='attack'){const t=A.SwordSlash.time;if(t>0.3&&t<0.6)return{p:1,r:1.7,id:atkSeq}}
   else if(state==='kick'){const a=A[kname],t=a.time,f=t/a.getClip().duration;
@@ -968,13 +853,6 @@ let last=clock.elapsedTime;
 function step(){const t=clock.elapsedTime,dt=Math.min(0.05,t-last);last=t;
  const hit=atkWin(),mad=NPCS.filter(n=>!n.sit&&(n.angry>0||n.mode==='hit'));
  for(const n of NPCS){const r=rig(n);if(n.hits>r.hits&&n.mode==='hit'&&!n.sit)react(r);r.hits=n.hits}
- for(const f of friends){const r=rig(f),p=f.grp.position;
-  if(hit&&r.id!==hit.id){const dx=p.x-P.pos.x,dz=p.z-P.pos.z,d=Math.hypot(dx,dz);if(d<hit.r&&dx*Math.sin(P.yaw)+dz*Math.cos(P.yaw)>0){r.id=hit.id;react(r)}}
-  r.cd-=dt;if(f.name==='Erika'||!found||r.fx||f.mv||t-lastFight>3)continue;
-  let tg=null,bd=12;for(const n of mad){const d=p.distanceTo(n.grp.position);if(d<bd){bd=d;tg=n}}
-  if(!tg||f.name!=='Eve')continue;const dx=tg.grp.position.x-p.x,dz=tg.grp.position.z-p.z;f.grp.rotation.y=Math.atan2(dx,dz);
-  if(bd>1.5){const v=Math.min(bd-1.4,3.5*dt);p.x+=dx/bd*v;p.z+=dz/bd*v;npcPose(f,'run',t+f.i)}
-  else if(r.cd<=0){start(r,r.n++%2?'kickB':'kickA');r.cd=S[r.fx].dur+1;react(rig(tg))}}
  for(const [f,r] of A2){if(!r.fx)continue;r.t+=dt;if(r.t>=S[r.fx].dur){r.fx=null;continue}pose(f,r)}}
 const R=renderer.render.bind(renderer);
 renderer.render=(sc,cam)=>{try{step()}catch(e){console.warn('fx',e)}R(sc,cam);while(saved.length){const [o,q,p]=saved.pop();o.quaternion.copy(q);o.position.copy(p)}};
