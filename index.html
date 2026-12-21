@@ -828,7 +828,7 @@ function build(){
   for(const k in CLIPS){const o=L.parse(bufs[CLIPS[k]],''),h=o.getObjectByProperty('name',o.animations[0].tracks[0].name.split('.')[0]);
     let hips;o.traverse(b=>{if(bare(b.name)==='Hips')hips=b});clips[k]={c:o.animations.reduce((a,b)=>b.duration>a.duration?b:a),y:(hips||h).position.y}}
   for(const n of CHARS){const o=L.parse(bufs[n],''),names={};let hips,head;
-    o.traverse(b=>{if(b.isBone){const s=bare(b.name);names[s]=names[s]||b.name;if(s==='Hips')hips=hips||b;if(s==='Head')head=head||b}if(b.isMesh){b.frustumCulled=false;for(const t of [].concat(b.material)){t.transparent=false;t.opacity=1;t.alphaTest=0.3}}});
+    o.traverse(b=>{if(b.isBone){const s=bare(b.name);names[s]=names[s]||b.name;if(s==='Hips')hips=hips||b;if(s==='Head')head=head||b}if(b.isMesh){b.frustumCulled=false;for(const t of [].concat(b.material)){t.alphaMap=null;t.transparent=false;t.opacity=1;t.alphaTest=0;t.needsUpdate=true}}});
     o.updateMatrixWorld(true);o.scale.multiplyScalar(1.65/head.getWorldPosition(new THREE.Vector3()).y);
     const own={};for(const k in clips){const {c,y}=clips[k],r=hips.position.y/y,tr=[];
       for(const t of c.tracks){const [bn,p]=t.name.split('.'),s=bare(bn);if(!names[s])continue;
