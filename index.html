@@ -838,11 +838,20 @@ function build(){
     types.push({o,own})}
   ready2=true;toast('The abominations are ready')}
 async function take(name,buf){bufs[name]=buf}
-(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,150));await loadData('npcs.js').catch(()=>{});await loadData('abominations.js');const DATA=window.DATA_ABOM;for(const n of need){await take(n,await gunz(DATA[n]));delete DATA[n]}build()}catch(e){console.warn(e);fail='failed: '+e.message}})();
+let stage='starting';
+const say=async t=>{stage=t;info.textContent='Abominations: '+t;await new Promise(r=>setTimeout(r,30))};
+async function download(){
+  const res=await fetch('abominations.js');if(!res.ok)throw new Error('abominations.js HTTP '+res.status);
+  const rd=res.body.getReader(),dec=new TextDecoder();let text='',got=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;got+=value.length;text+=dec.decode(value,{stream:true});stage='downloading '+(got/1048576).toFixed(1)+' of 4.9 MB'}
+  return JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1))}
+(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,150));await say('downloading');const DATA=await download();
+  for(let i=0;i<need.length;i++){const n=need[i];await say('unpacking '+(i+1)+'/'+need.length+' '+n);await take(n,await gunz(DATA[n]));delete DATA[n]}
+  await say('building models');build()}catch(e){console.warn(e);fail='failed at '+stage+': '+e.message}})();
 const info=document.createElement('div');let fail='';
 info.style.cssText='position:fixed;top:calc(8px + env(safe-area-inset-top));right:8px;max-width:45%;z-index:99;padding:4px 8px;border-radius:6px;background:#000a;color:#fff;font:12px sans-serif;pointer-events:none';
 document.body.appendChild(info);
-setInterval(()=>{info.textContent='Abominations: '+(fail||(!ready2?'loading':!isNight?'ready, waiting for night':Z.length+' out'))},500);
+setInterval(()=>{info.textContent='Abominations: '+(fail||(!ready2?stage:!isNight?'ready, waiting for night':Z.length+' out'))},500);
 function play(z,k){if(z.k===k)return;const a=z.a[k];a.reset();if(k==='death'){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true}a.play();if(z.k)z.a[z.k].crossFadeTo(a,0.25,false);z.k=k}
 function spawn(){const t=types[Math.random()*types.length|0],m=THREE.SkeletonUtils.clone(t.o),g=new THREE.Group(),ang=Math.random()*6.283;
   g.add(m);g.position.set(P.pos.x+Math.sin(ang)*18,0,P.pos.z+Math.cos(ang)*18);scene.add(g);
