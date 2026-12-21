@@ -392,7 +392,7 @@ function archerStep(f,dt,battle){
  return false}
 function friendStep(dt){
  {const ps=fpx===null||dt<=0?0:Math.hypot(P.pos.x-fpx,P.pos.z-fpz)/dt;fpx=P.pos.x;fpz=P.pos.z;fpsd=ps;if(ps>0.5)fmv=0.12;else fmv=Math.max(0,fmv-dt)}
- const fightNow=found&&(['attack','kick','hit','block','roll','dodge'].includes(state)||NPCS.some(n=>n.angry>0||n.mode==='hit'||n.mode==='down'||n.mode==='getup'));
+ const fightNow=found&&(['attack','kick','hit','block','roll','dodge'].includes(state)||NPCS.some(n=>(n.angry>0||n.mode==='hit'||n.mode==='down'||n.mode==='getup')&&Math.hypot(n.grp.position.x-P.pos.x,n.grp.position.z-P.pos.z)<12));
  if(fightNow)lastFight=clock.elapsedTime;
  const battleNow=found&&(fightNow||(clock.elapsedTime-lastFight<4&&fmv<=0));
  for(const f of friends){const p=f.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz);
@@ -400,14 +400,14 @@ function friendStep(dt){
   let moving=false;
   if(found){const SL=[[-2.1,-1.9],[2.4,-2.7],[-0.5,-4.3]][f.i%3],sy=Math.sin(P.yaw),cy=Math.cos(P.yaw),tw=clock.elapsedTime*0.4+f.i*2.1,
     sx=SL[0]+Math.sin(tw)*0.45,sb=SL[1]+Math.cos(tw*0.8)*0.4,tx=P.pos.x+cy*sx+sy*sb,tz=P.pos.z-sy*sx+cy*sb,
-    ddx=tx-p.x,ddz=tz-p.z,dd=Math.hypot(ddx,ddz),stay=f.name==='Erika'&&(battleNow||f.inB||f.bo>0);
+    ddx=tx-p.x,ddz=tz-p.z,dd=Math.hypot(ddx,ddz),stay=f.name==='Erika'&&d<9&&(battleNow||f.inB||f.bo>0);
    if(!stay&&fmv>0&&dd>(f.mv?0.15:0.7)){moving=true;f.mv=true;const tg=Math.min(4.6,Math.max(1.4,fpsd*1.05)+dd*1.2),v=Math.min(dd,tg*dt*(0.96+f.i*0.04));
      p.x+=ddx/dd*v;p.z+=ddz/dd*v;f.spd=(f.spd||0)+(v/Math.max(dt,0.001)-(f.spd||0))*Math.min(1,10*dt);f.run=f.spd>3.6?true:f.spd<2.8?false:!!f.run;
      f.grp.rotation.y+=angDiff(f.grp.rotation.y,Math.atan2(ddx,ddz))*Math.min(1,9*dt);
      for(const o of obst){const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz);if(od<o.r&&od>0.001){p.x=o.x+ox/od*o.r;p.z=o.z+oz/od*o.r}}
      for(const g of friends)if(g!==f){const gx=p.x-g.grp.position.x,gz=p.z-g.grp.position.z,gd=Math.hypot(gx,gz);if(gd<1.2&&gd>0.001){p.x+=gx/gd*(1.2-gd)*0.5;p.z+=gz/gd*(1.2-gd)*0.5}}}
    else{f.mv=false;if(!stay){const ty=Math.atan2(dx,dz)+[0.55,-0.6,0.15][f.i%3];f.grp.rotation.y+=angDiff(f.grp.rotation.y,ty)*Math.min(1,6*dt)}}}
-  if(f.name==='Erika'&&archerStep(f,dt,battleNow))continue;
+  if(f.name==='Erika'&&archerStep(f,dt,battleNow&&!moving&&d<9)&&!moving)continue;
    if(moving){if(f.base)for(const n in f.base){const b=f.grp.getObjectByName('mixamorig'+n);if(b)b.quaternion.copy(f.base[n])}npcPose(f,f.run?'run':'walk',clock.elapsedTime+f.i)}else{const bn=n=>f.grp.getObjectByName('mixamorig'+n),yaw=f.grp.rotation.y,left=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));f.grp.updateMatrixWorld(true);
    // idle breathing: slow chest rise and fall, head stays level, each friend on their own rhythm
    {const names=['Spine','Spine1','Spine2','Neck','Head','LeftFoot','RightFoot'];
@@ -828,7 +828,7 @@ function build(){
   for(const k in CLIPS){const o=L.parse(bufs[CLIPS[k]],''),h=o.getObjectByProperty('name',o.animations[0].tracks[0].name.split('.')[0]);
     let hips;o.traverse(b=>{if(bare(b.name)==='Hips')hips=b});clips[k]={c:o.animations.reduce((a,b)=>b.duration>a.duration?b:a),y:(hips||h).position.y}}
   for(const n of CHARS){const o=L.parse(bufs[n],''),names={};let hips,head;
-    o.traverse(b=>{if(b.isBone){const s=bare(b.name);names[s]=names[s]||b.name;if(s==='Hips')hips=hips||b;if(s==='Head')head=head||b}if(b.isMesh)b.frustumCulled=false});
+    o.traverse(b=>{if(b.isBone){const s=bare(b.name);names[s]=names[s]||b.name;if(s==='Hips')hips=hips||b;if(s==='Head')head=head||b}if(b.isMesh){b.frustumCulled=false;for(const t of [].concat(b.material)){t.transparent=false;t.opacity=1;t.alphaTest=0.3}}});
     o.updateMatrixWorld(true);o.scale.multiplyScalar(1.65/head.getWorldPosition(new THREE.Vector3()).y);
     const own={};for(const k in clips){const {c,y}=clips[k],r=hips.position.y/y,tr=[];
       for(const t of c.tracks){const [bn,p]=t.name.split('.'),s=bare(bn);if(!names[s])continue;
@@ -838,7 +838,11 @@ function build(){
     types.push({o,own})}
   ready2=true;toast('The abominations are ready')}
 async function take(name,buf){bufs[name]=buf}
-(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,150));await loadData('npcs.js').catch(()=>{});await loadData('abominations.js');const DATA=window.DATA_ABOM;for(const n of need){await take(n,await gunz(DATA[n]));delete DATA[n]}build()}catch(e){console.warn(e);toast('Abominations failed to load: '+e.message)}})();
+(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,150));await loadData('npcs.js').catch(()=>{});await loadData('abominations.js');const DATA=window.DATA_ABOM;for(const n of need){await take(n,await gunz(DATA[n]));delete DATA[n]}build()}catch(e){console.warn(e);fail='failed: '+e.message}})();
+const info=document.createElement('div');let fail='';
+info.style.cssText='position:fixed;top:calc(8px + env(safe-area-inset-top));right:8px;max-width:45%;z-index:99;padding:4px 8px;border-radius:6px;background:#000a;color:#fff;font:12px sans-serif;pointer-events:none';
+document.body.appendChild(info);
+setInterval(()=>{info.textContent='Abominations: '+(fail||(!ready2?'loading':!isNight?'ready, waiting for night':Z.length+' out'))},500);
 function play(z,k){if(z.k===k)return;const a=z.a[k];a.reset();if(k==='death'){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true}a.play();if(z.k)z.a[z.k].crossFadeTo(a,0.25,false);z.k=k}
 function spawn(){const t=types[Math.random()*types.length|0],m=THREE.SkeletonUtils.clone(t.o),g=new THREE.Group(),ang=Math.random()*6.283;
   g.add(m);g.position.set(P.pos.x+Math.sin(ang)*18,0,P.pos.z+Math.cos(ang)*18);scene.add(g);
