@@ -852,9 +852,30 @@ function regrowStep(dt){
   const w=wood.find(w=>w.f.state==='gone'&&w.pos.distanceTo(P.pos)>8);if(!w)return;
   w.f.state='ground';w.f.m.position.copy(w.pos);w.f.m.rotation.copy(w.rot);w.f.m.scale.setScalar(1);scene.add(w.f.m)}
 
+// night cold: stay near a lit fire, a torch or inside the finished cabin
+let cold=0,coldTick=0,coldHint=false;
+const cbox=document.createElement('div');
+cbox.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:calc(64px + env(safe-area-inset-top,0px));z-index:5;display:none;padding:6px 12px;border-radius:12px;background:rgba(20,22,26,.8);color:#fff;font:600 13px system-ui;text-align:center;pointer-events:none';
+cbox.innerHTML='<div id="ctxt"></div><div style="width:110px;height:6px;margin-top:4px;border-radius:3px;background:#444;overflow:hidden"><div id="cbar" style="height:100%;width:0;background:#7fc4ff"></div></div>';
+document.body.appendChild(cbox);
+function coldStep(dt){
+  if(!started||state==='dead'){cold=0;cbox.style.display='none';return}
+  const fire=fires.some(f=>f.flame&&Math.hypot(f.x-P.pos.x,f.z-P.pos.z)<5.5),
+   inCabin=site&&stage>=3&&Math.abs(P.pos.x-site.x)<2&&Math.abs(P.pos.z-site.z)<2;
+  let rate=0,why='';
+  if(isNight){rate=2.5;why='Cold. Find a fire or shelter';
+    if(torchOn){rate=1.2;why='Cold. The torch helps a little'}
+    if(inCabin){rate=-3;why='Sheltered in the cabin'}
+    if(fire){rate=inCabin?-12:-10;why=inCabin?'Warm by the fire, indoors':'Warming by the fire'}}
+  else{rate=-8;why=''}
+  cold=Math.max(0,Math.min(100,cold+rate*dt));
+  if(cold>=100){coldTick+=dt;why='Freezing! Health is draining';if(coldTick>=1){coldTick=0;setHP(P.hp-2);if(P.hp<=0)die()}}else coldTick=0;
+  if(isNight&&!coldHint&&cold>15){coldHint=true;toast('The night is cold. Stay by a fire or in a cabin')}
+  const show=cold>3||(isNight&&rate<0);cbox.style.display=show?'block':'none';
+  if(show){$('ctxt').textContent=why||'Warming up';$('cbar').style.width=cold+'%';$('cbar').style.background=cold>=100?'#ff6b5a':'#7fc4ff'}}
 const base=update;
 update=function(dt){
-  base(dt);if(started)regrowStep(dt);
+  base(dt);if(started)regrowStep(dt);coldStep(dt);
   let text='';
   if(ready&&state==='free'&&P.pos.y<0.05){
     if(!site){if(kit.wood)text='Build cabin'}
