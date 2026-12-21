@@ -375,6 +375,26 @@ Promise.all([gunz(ARCHER.draw),gunz(ARCHER.shoot)]).then(([a,b])=>{const ld=new 
   for(const t of c.tracks){t.name=t.name.replace(/^mixamorig\d*:?/,'mixamorig');if(t.name==='mixamorigHips.position')for(let i=0;i<t.values.length;i++)t.values[i]*=0.988}return c};
  archClips={draw:fix(ld.parse(a,'')),shoot:fix(ld.parse(b,''))}}).catch(e=>console.warn('archer clips',e));
 })().catch(e=>{console.warn(e);toast('Friends failed to load')});
+// Erika's arrows: they fly, drop slightly, stick where they land and hurt villagers
+const arrows=[],arrowG=new THREE.CylinderGeometry(0.015,0.015,0.8,6).rotateX(Math.PI/2),tipG=new THREE.ConeGeometry(0.04,0.12,6).rotateX(Math.PI/2),
+  arrowM=new THREE.MeshLambertMaterial({color:0x7a5230}),tipM=new THREE.MeshLambertMaterial({color:0x9aa0a6});
+const hostile=n=>!n.duty&&n.angry>0&&n.mode!=='down'&&n.mode!=='getup';
+function fireArrow(f,tg){
+ const m=new THREE.Mesh(arrowG,arrowM),tip=new THREE.Mesh(tipG,tipM);tip.position.z=0.45;m.add(tip);
+ const y=f.grp.rotation.y;m.position.set(f.grp.position.x+Math.sin(y)*0.5,1.4,f.grp.position.z+Math.cos(y)*0.5);
+ const to=new THREE.Vector3(tg.grp.position.x,tg.sit?0.8:1.1,tg.grp.position.z).sub(m.position),time=to.length()/22,v=to.divideScalar(time);v.y+=4.9*time;
+ scene.add(m);arrows.push({m,v,t:0,stuck:false})}
+function arrowStep(dt){
+ for(let i=arrows.length-1;i>=0;i--){const a=arrows[i],p=a.m.position;a.t+=dt;
+  if(a.t>(a.stuck?8:3)){scene.remove(a.m);arrows.splice(i,1);continue}
+  if(a.stuck)continue;
+  a.v.y-=9.8*dt;
+  for(let k=0;k<4&&!a.stuck;k++){p.addScaledVector(a.v,dt/4);
+   const n=NPCS.find(n=>!n.duty&&n.mode!=='down'&&n.mode!=='getup'&&p.y<1.9&&Math.hypot(n.grp.position.x-p.x,n.grp.position.z-p.z)<0.4);
+   if(n){const l=Math.hypot(a.v.x,a.v.z)||1,was=n.angry;npcHit(n,1,a.v.x/l,a.v.z/l);n.angry=was; // an arrow does not restart the fight timer
+     scene.remove(a.m);arrows.splice(i,1);break}
+   if(p.y<=0.05||(p.y<2.3&&obst.some(o=>Math.hypot(o.x-p.x,o.z-p.z)<o.r*0.6))){a.stuck=true;a.t=0}}
+  if(!a.stuck)a.m.lookAt(p.x+a.v.x,p.y+a.v.y,p.z+a.v.z)}}
 function archerStep(f,dt,battle){
  if(!archClips)return false;
  if(!f.amx){f.amx=new THREE.AnimationMixer(f.grp);f.aacts={};for(const k of ['draw','shoot']){const a=f.amx.clipAction(archClips[k]);a.setLoop(k==='draw'?THREE.LoopOnce:THREE.LoopRepeat,Infinity);a.clampWhenFinished=k==='draw';f.aacts[k]=a}}
@@ -383,14 +403,18 @@ function archerStep(f,dt,battle){
  else if(!battle&&f.inB){f.inB=false;f.bo=0.35;A.draw.fadeOut(0.3);A.shoot.fadeOut(0.3)}
  if(f.inB){
   const p=f.grp.position;let tg=null,bd=30;
-  for(const n of NPCS){const dd=Math.hypot(n.grp.position.x-p.x,n.grp.position.z-p.z)-(n.angry>0||n.mode==='hit'||n.mode==='down'?8:0);if(dd<bd){bd=dd;tg=n}}
+  for(const n of NPCS){if(!hostile(n))continue;const dd=Math.hypot(n.grp.position.x-p.x,n.grp.position.z-p.z);if(dd<bd){bd=dd;tg=n}}
   const ty=tg?Math.atan2(tg.grp.position.x-p.x,tg.grp.position.z-p.z):P.yaw;
   f.grp.rotation.y+=angDiff(f.grp.rotation.y,ty)*Math.min(1,6*dt);
   if(f.stage==='draw'&&A.draw.time>=A.draw.getClip().duration-0.1){f.stage='shoot';A.shoot.reset();A.shoot.setEffectiveWeight(1);A.shoot.play();A.draw.crossFadeTo(A.shoot,0.3,false)}
-  f.amx.update(dt);return true}
+  f.amx.update(dt);
+  // one arrow each time the shooting clip passes its halfway point
+  if(f.stage==='shoot'){const half=A.shoot.time>A.shoot.getClip().duration*0.5;if(half&&!f.loosed&&tg&&Math.abs(angDiff(f.grp.rotation.y,ty))<0.25)fireArrow(f,tg);f.loosed=half}
+  return true}
  if(f.bo>0){f.bo-=dt;f.amx.update(dt);if(f.bo<=0)f.amx.stopAllAction();return true}
  return false}
 function friendStep(dt){
+ arrowStep(dt);
  {const ps=fpx===null||dt<=0?0:Math.hypot(P.pos.x-fpx,P.pos.z-fpz)/dt;fpx=P.pos.x;fpz=P.pos.z;fpsd=ps;if(ps>0.5)fmv=0.12;else fmv=Math.max(0,fmv-dt)}
  const fightNow=found&&(['attack','kick','hit','block','roll','dodge'].includes(state)||NPCS.some(n=>(n.angry>0||n.mode==='hit'||n.mode==='down'||n.mode==='getup')&&Math.hypot(n.grp.position.x-P.pos.x,n.grp.position.z-P.pos.z)<12));
  if(fightNow)lastFight=clock.elapsedTime;
