@@ -774,6 +774,71 @@ function npcUpdate(dt){watchLightStep();for(const [i,n] of NPCS.entries()){n.mx.
   npcLook(n,dt)}}
 showKit();
 $('pck').addEventListener('pointerdown',e=>{e.preventDefault();startPick()});addEventListener('keydown',e=>{if(e.code==='KeyE')startPick()});
+// Wooden cabin, built in three stages from firewood
+(()=>{
+const STAGES=[['Floor',10],['Walls',20],['Roof',15]];
+let site=null,stage=0,have=0,regrow=0;
+const btn=document.createElement('button');
+btn.style.cssText='position:fixed;right:8px;top:calc(64px + env(safe-area-inset-top,0px));z-index:5;display:none;padding:12px 16px;border:0;border-radius:12px;background:rgba(20,22,26,.8);color:#fff;font:600 14px system-ui;touch-action:none';
+document.body.appendChild(btn);
+const lam=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true,transparent:true});
+const floorM=lam(0xb98a58),wallM=lam(0x8a5a34),roofM=lam(0x5e3519),boxG=new THREE.BoxGeometry(1,1,1);
+const box=(mat,x,y,z,w,h,d)=>{const m=new THREE.Mesh(boxG,mat);m.position.set(x,y,z);m.scale.set(w,h,d);m.castShadow=m.receiveShadow=true;site.g.add(m);return m};
+// local to world, turned so the door faces the builder
+const world=(x,z)=>{const c=Math.cos(site.a),s=Math.sin(site.a);return {x:site.x+x*c+z*s,z:site.z-x*s+z*c}};
+
+function start(){
+  const a=Math.round(P.yaw/(Math.PI/2))*(Math.PI/2),x=P.pos.x+Math.sin(a)*4,z=P.pos.z+Math.cos(a)*4;
+  const blocked=obst.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+2.8)||ledges.some(L=>Math.abs(x-L.x)<L.hw+2.8&&Math.abs(z-L.z)<L.hd+2.8)||fires.some(f=>Math.hypot(x-f.x,z-f.z)<3.5);
+  if(blocked){toast('Not enough room here. Face an open spot');return false}
+  site={x,z,a:a+Math.PI,g:new THREE.Group()};site.g.position.set(x,0,z);site.g.rotation.y=site.a;scene.add(site.g);
+  for(const i of [-2,2])for(const k of [-2,2])box(wallM,i,0.25,k,0.14,0.5,0.14);
+  return true}
+
+function raise(){
+  if(stage===0)for(let i=0;i<8;i++)box(floorM,-1.75+i*0.5,0.03,0,0.48,0.06,4);
+  if(stage===1){
+    for(let i=0;i<8;i++){const y=0.17+i*0.28;
+      box(wallM,0,y,-2,4.2,0.26,0.24);box(wallM,-2,y,0,0.24,0.26,4.2);box(wallM,2,y,0,0.24,0.26,4.2);
+      for(const k of [-1,1])box(wallM,k*1.4,y,2,1.4,0.26,0.24)}
+    box(wallM,0,2.3,2,4.2,0.26,0.26);
+    const wall=(x,z)=>obst.push({...world(x,z),r:0.45});
+    for(let t=-2;t<=2.01;t+=0.4){wall(t,-2);wall(-2,t);wall(2,t)}
+    for(const t of [1.2,1.6,2]){wall(t,2);wall(-t,2)}}
+  if(stage===2){
+    for(const k of [-1,1])box(roofM,k*1.15,3,0,2.75,0.14,4.6).rotation.z=-k*0.5;
+    for(const z of [-2,2])for(let i=0;i<4;i++)box(wallM,0,2.52+i*0.28,z,3.6-i*1,0.28,0.2)}
+}
+
+function press(){
+  if(!kit.wood){toast('No firewood yet');return}
+  if(!site&&!start())return;
+  const [name,need]=STAGES[stage],n=Math.min(kit.wood,need-have);
+  kit.wood-=n;have+=n;if(!kit.wood)holding=false;showKit();
+  if(have<need){toast(name+': '+have+'/'+need+' wood');return}
+  raise();stage++;have=0;toast(stage===3?'Your cabin is finished!':name+' built. Next: '+STAGES[stage][0])}
+btn.addEventListener('pointerdown',e=>{e.preventDefault();press()});
+
+// gathered firewood slowly comes back, or there would not be enough to build
+const wood=fruitTrees.flatMap(t=>t.list||[]).filter(f=>f.kind==='wood').map(f=>({f,pos:f.m.position.clone(),rot:f.m.rotation.clone()}));
+function regrowStep(dt){
+  if((regrow+=dt)<8)return;regrow=0;
+  const w=wood.find(w=>w.f.state==='gone'&&w.pos.distanceTo(P.pos)>8);if(!w)return;
+  w.f.state='ground';w.f.m.position.copy(w.pos);w.f.m.rotation.copy(w.rot);w.f.m.scale.setScalar(1);scene.add(w.f.m)}
+
+const base=update;
+update=function(dt){
+  base(dt);if(started)regrowStep(dt);
+  let text='';
+  if(ready&&state==='free'&&P.pos.y<0.05){
+    if(!site){if(kit.wood)text='Build cabin'}
+    else if(stage<3&&Math.hypot(P.pos.x-site.x,P.pos.z-site.z)<5)text=STAGES[stage][0]+': add wood '+have+'/'+STAGES[stage][1]}
+  if(btn.textContent!==text)btn.textContent=text;
+  btn.style.display=text?'block':'none';
+  // see through the walls and roof while inside
+  const inside=site&&Math.abs(P.pos.x-site.x)<2&&Math.abs(P.pos.z-site.z)<2;
+  wallM.opacity=inside?0.35:1;roofM.opacity=inside?0.12:1}
+})();
 (function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05);if(ready)update(dt);renderer.render(scene,cam)})();
 }catch(e){fail('This game needs WebGL, which was not available. '+e.message)}
 </script>
@@ -813,68 +878,6 @@ function step(){const t=clock.elapsedTime,dt=Math.min(0.05,t-last);last=t;
 const R=renderer.render.bind(renderer);
 renderer.render=(sc,cam)=>{try{step()}catch(e){console.warn('fx',e)}R(sc,cam);while(saved.length){const [o,q,p]=saved.pop();o.quaternion.copy(q);o.position.copy(p)}};
 })().catch(e=>{console.warn(e);toast('New moves failed to load')});
-</script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
-<script>
-// Abominations: they come at night
-(()=>{
-const CHARS=['Whiteclown_N_Hallin','Parasite_L_Starkie','Warzombie_F_Pedroso','Prisoner_B_Styperek'];
-const CLIPS={walk:'Zombie_Walk',run:'Zombie_Running',bite:'Zombie_Biting',death:'Zombie_Death'};
-const need=[...CHARS,...Object.values(CLIPS)],bufs={},types=[],clips={},Z=[];let ready2=false,wait=3;
-const bare=s=>s.replace(/^mixamorig\d*:?/,'');
-
-function build(){
-  const L=new THREE.FBXLoader();
-  for(const k in CLIPS){const o=L.parse(bufs[CLIPS[k]],''),h=o.getObjectByProperty('name',o.animations[0].tracks[0].name.split('.')[0]);
-    let hips;o.traverse(b=>{if(bare(b.name)==='Hips')hips=b});clips[k]={c:o.animations.reduce((a,b)=>b.duration>a.duration?b:a),y:(hips||h).position.y}}
-  for(const n of CHARS){const o=L.parse(bufs[n],''),names={};let hips,head;
-    o.traverse(b=>{if(b.isBone){const s=bare(b.name);names[s]=names[s]||b.name;if(s==='Hips')hips=hips||b;if(s==='Head')head=head||b}if(b.isMesh){b.frustumCulled=false;for(const t of [].concat(b.material)){t.alphaMap=null;t.transparent=false;t.opacity=1;t.alphaTest=0;t.needsUpdate=true}}});
-    o.updateMatrixWorld(true);o.scale.multiplyScalar(1.65/head.getWorldPosition(new THREE.Vector3()).y);
-    const own={};for(const k in clips){const {c,y}=clips[k],r=hips.position.y/y,tr=[];
-      for(const t of c.tracks){const [bn,p]=t.name.split('.'),s=bare(bn);if(!names[s])continue;
-        if(p==='quaternion'){const q=t.clone();q.name=names[s]+'.'+p;tr.push(q)}
-        else if(p==='position'&&s==='Hips'){const q=t.clone();q.name=names[s]+'.'+p;const v=q.values;for(let i=0;i<v.length;i+=3){v[i]=hips.position.x;v[i+1]*=r;v[i+2]=hips.position.z}tr.push(q)}}
-      own[k]=new THREE.AnimationClip(k,c.duration,tr)}
-    types.push({o,own})}
-  ready2=true;toast('The abominations are ready')}
-async function take(name,buf){bufs[name]=buf}
-let stage='starting';
-const say=async t=>{stage=t;info.textContent='Abominations: '+t;await new Promise(r=>setTimeout(r,30))};
-async function download(){
-  const res=await fetch('abominations.js');if(!res.ok)throw new Error('abominations.js HTTP '+res.status);
-  const rd=res.body.getReader(),dec=new TextDecoder();let text='',got=0;
-  for(;;){const {done,value}=await rd.read();if(done)break;got+=value.length;text+=dec.decode(value,{stream:true});stage='downloading '+(got/1048576).toFixed(1)+' of 4.9 MB'}
-  return JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1))}
-(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,150));await say('downloading');const DATA=await download();
-  for(let i=0;i<need.length;i++){const n=need[i];await say('unpacking '+(i+1)+'/'+need.length+' '+n);await take(n,await gunz(DATA[n]));delete DATA[n]}
-  await say('building models');build()}catch(e){console.warn(e);fail='failed at '+stage+': '+e.message}})();
-const info=document.createElement('div');let fail='';
-info.style.cssText='position:fixed;top:calc(8px + env(safe-area-inset-top));right:8px;max-width:45%;z-index:99;padding:4px 8px;border-radius:6px;background:#000a;color:#fff;font:12px sans-serif;pointer-events:none';
-document.body.appendChild(info);
-setInterval(()=>{info.textContent='Abominations: '+(fail||(!ready2?stage:!isNight?'ready, waiting for night':Z.length+' out'))},500);
-function play(z,k){if(z.k===k)return;const a=z.a[k];a.reset();if(k==='death'){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true}a.play();if(z.k)z.a[z.k].crossFadeTo(a,0.25,false);z.k=k}
-function spawn(){const t=types[Math.random()*types.length|0],m=THREE.SkeletonUtils.clone(t.o),g=new THREE.Group(),ang=Math.random()*6.283;
-  g.add(m);g.position.set(P.pos.x+Math.sin(ang)*18,0,P.pos.z+Math.cos(ang)*18);scene.add(g);
-  const mx=new THREE.AnimationMixer(m),a={};for(const k in t.own)a[k]=mx.clipAction(t.own[k]);
-  const z={g,mx,a,k:null,hp:3,dead:0,hit:null,bit:false,runner:Math.random()<0.35};play(z,'walk');Z.push(z)}
-function kill(z){z.dead=0.01;play(z,'death')}
-function step(dt){if(!ready2||!started)return;
-  if(isNight){wait-=dt;if(wait<=0&&Z.length<Math.min(3+day,8)){spawn();wait=6}}
-  const w=atkWin();
-  for(let i=Z.length-1;i>=0;i--){const z=Z[i],p=z.g.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz)||0.01;
-    z.mx.update(dt);
-    if(z.dead){z.dead+=dt;if(z.dead>5){scene.remove(z.g);z.mx.stopAllAction();Z.splice(i,1)}continue}
-    if(!isNight){kill(z);continue}
-    if(w&&z.hit!==w.id&&d<w.r&&Math.abs(P.pos.y)<0.5&&-(dx*Math.sin(P.yaw)+dz*Math.cos(P.yaw))/d>0.35){z.hit=w.id;z.hp-=w.p;p.x-=dx/d*0.5;p.z-=dz/d*0.5;if(z.hp<=0){kill(z);continue}}
-    z.g.rotation.y=Math.atan2(dx,dz);
-    if(state!=='dead'&&d<1.1&&Math.abs(P.pos.y)<0.5){play(z,'bite');const a=z.a.bite,f=a.time/a.getClip().duration;
-      if(f>0.45&&!z.bit){z.bit=true;takeHit()}else if(f<0.45)z.bit=false}
-    else if(state==='dead'){z.a[z.k].paused=true;continue}
-    else{const run=z.runner&&d<12;play(z,run?'run':'walk');const v=(run?3.4:1.1)*dt;p.x+=dx/d*v;p.z+=dz/d*v}
-    z.a[z.k].paused=false;
-    for(const o of Z){if(o===z||o.dead)continue;const ox=p.x-o.g.position.x,oz=p.z-o.g.position.z,od=Math.hypot(ox,oz);if(od>0&&od<0.8){p.x+=ox/od*(0.8-od)/2;p.z+=oz/od*(0.8-od)/2}}}}
-const base=update;update=function(dt){base(dt);step(dt)};
-})();
 </script>
 </body>
 </html>
