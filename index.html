@@ -242,7 +242,7 @@ function updateFruit(dt){const w=state==='kick'?atkWin():null;
   for(const f of t.list)if(f.state==='fall'){f.v-=9*dt;f.m.position.y+=f.v*dt;f.m.position.x+=Math.cos(f.a)*0.3*dt;f.m.position.z+=Math.sin(f.a)*0.3*dt;if(f.m.position.y<=0.11){f.m.position.y=0.11;f.state='ground'}}}
  const nf=ready&&state==='free'&&P.pos.y<0.05?nearFruit():null;$('pck').style.display=nf?'flex':'none';if(nf)$('pck').textContent=nf.item||kit.pack?'Take':'Eat';}
 function eatFromBag(kind){if(!ready||state!=='free'||P.pos.y>0.05||!kit[kind])return;if(P.hp>=100){toast('Health is already full');return}holding=false;
- kit[kind]--;showKit();const m=new THREE.Mesh(fruitG,fruitM[kind]);scene.add(m);state='eat';loco=null;P.vel.set(0,0,0);play('Idle',0.2);
+ kit[kind]--;showKit();const m=mkFruit(kind);scene.add(m);state='eat';loco=null;P.vel.set(0,0,0);play('Idle',0.2);
  act={f:{m,kind,state:'held',take:false},t:1.65,from:P.pos.clone(),done:false,stored:true}}
 function startPick(){if(!ready||state!=='free'||P.pos.y>0.05)return;const f=nearFruit();if(!f)return;
  f.take=f.item||kit.pack;
@@ -554,16 +554,35 @@ function bench(x,z,yaw){const g=new THREE.Group(),m=(w,h,d,px,py,pz)=>{const b=n
  m(2.4,0.08,0.55,0,0.41,0);m(2.4,0.5,0.07,0,0.7,-0.26);m(0.08,0.37,0.5,-1.1,0.185,0);m(0.08,0.37,0.5,1.1,0.185,0);
  g.position.set(x,0,z);g.rotation.y=yaw;scene.add(g);for(const s of[-0.6,0.6])obst.push({x:x+Math.cos(yaw)*s,z:z-Math.sin(yaw)*s,r:0.8})}
 bench(5,0,-Math.PI/2);bench(-3,-4,Math.PI/2);
+// painted textures, so no image files are needed
+const paint=(base,draw)=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,128,128);let n=7;const r=()=>(n=(n*16807)%2147483647)/2147483647;draw(g,r);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t};
+const barkT=paint('#7d5a3d',(g,r)=>{for(let i=0;i<260;i++){g.fillStyle=['#4e3522','#95704f','#5f432c','#a98461'][i%4];g.fillRect(r()*128,r()*128,1+r()*3,8+r()*26)}});
+const plankT=paint('#c89a66',(g,r)=>{for(let i=0;i<90;i++){g.fillStyle=i%2?'#a97c4d':'#dbb27e';g.fillRect(r()*128,r()*128,20+r()*50,1+r()*2)}g.fillStyle='#6e4c2e';for(let y=0;y<128;y+=32)g.fillRect(0,y,128,2)});
+const endT=paint('#c9a06c',g=>{g.strokeStyle='#8a6038';g.lineWidth=3;for(let q=8;q<60;q+=10){g.beginPath();g.arc(64,64,q,0,6.3);g.stroke()}g.strokeStyle='#5a3d26';g.lineWidth=12;g.beginPath();g.arc(64,64,61,0,6.3);g.stroke()});
+const shingleT=paint('#7b4a2c',(g,r)=>{for(let y=0;y<128;y+=21)for(let x=(y/21%2)*-10;x<128;x+=21){g.fillStyle=['#6a3d23','#8a5533','#75462a'][Math.floor(r()*3)];g.fillRect(x+1,y+1,19,19);g.fillStyle='#43261a';g.fillRect(x,y+18,21,3)}});
+const skin=(a,b)=>paint(a,(g,r)=>{for(let i=0;i<500;i++){g.fillStyle=b[i%b.length];g.fillRect(r()*128,r()*128,2,2+r()*(i%5?3:18))}});
+const appleG=new THREE.LatheGeometry([[0,-0.085],[0.045,-0.105],[0.09,-0.075],[0.115,0],[0.105,0.07],[0.065,0.105],[0.025,0.095],[0,0.075]].map(q=>new THREE.Vector2(q[0],q[1])),14);
+const stemG=new THREE.CylinderGeometry(0.008,0.01,0.07,5),stemM=new THREE.MeshLambertMaterial({color:0x5a3a20}),leafM=new THREE.MeshLambertMaterial({color:0x4f9a3c,side:THREE.DoubleSide}),oneLeafG=new THREE.CircleGeometry(0.045,6);
+function mkFruit(kind){const m=new THREE.Mesh(kind==='apple'?appleG:fruitG,fruitM[kind]),st=new THREE.Mesh(stemG,stemM),lf=new THREE.Mesh(oneLeafG,leafM);st.position.y=0.12;st.rotation.z=0.25;lf.position.set(0.035,0.125,0);lf.scale.y=0.45;lf.rotation.set(-1.2,0,0.4);m.add(st,lf);return m}
+// foliage made of many small leaves on a ball or a cone
+function leaves(count,size,place){const pos=[],nor=[],col=[],r=rng(5),v=()=>new THREE.Vector3(r()-0.5,r()-0.5,r()-0.5).normalize();
+ for(let i=0;i<count;i++){const [c,n]=place(r),a=v().multiplyScalar(size),b=new THREE.Vector3().crossVectors(a,v()).setLength(size*0.55),k=0.7+r()*0.55,
+  q=[c.clone().add(a),c.clone().add(b),c.clone().sub(a),c.clone().sub(b)];
+  for(const j of [0,1,2,0,2,3]){pos.push(q[j].x,q[j].y,q[j].z);nor.push(n.x,n.y,n.z);col.push(k,k,k*0.9)}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));return g}
 // fruit on the short trees
 const fruitTrees=[],bag={n:0},fruitG=new THREE.SphereGeometry(0.11,10,8),
- fruitM={apple:new THREE.MeshLambertMaterial({color:0xd62f2f}),orange:new THREE.MeshLambertMaterial({color:0xf5901e})};
+ fruitM={apple:new THREE.MeshStandardMaterial({roughness:0.3,map:skin('#c4252a',['#e2523a','#9c1420','#e8a94a','#b51c24'])}),orange:new THREE.MeshStandardMaterial({roughness:0.55,map:skin('#f28c18',['#ffa53a','#d97408','#f79a26'])})};
 function fruitTree(x,y,z,w){const kind=fruitTrees.length%2?'orange':'apple',list=[];
- for(let k=0;k<6;k++){const a=k*1.047+0.3,m=new THREE.Mesh(fruitG,fruitM[kind]);m.position.set(x+Math.cos(a)*w*1.42,y-w*0.15+(k%2)*w*0.2,z+Math.sin(a)*w*1.42);m.castShadow=true;scene.add(m);list.push({m,kind,a,v:0,state:'tree'})}
+ for(let k=0;k<6;k++){const a=k*1.047+0.3,m=mkFruit(kind);m.position.set(x+Math.cos(a)*w*1.42,y-w*0.15+(k%2)*w*0.2,z+Math.sin(a)*w*1.42);m.castShadow=true;scene.add(m);list.push({m,kind,a,v:0,state:'tree'})}
  fruitTrees.push({x,z,list,hit:null})}
 // trees: coloured pines and broadleaf trees, plus big climbable trees with wooden limbs
 {const tr=rng(21),lam=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true}),
- bark=lam(0x7a5232),wood=lam(0xa9764a),greens=[lam(0x3f8f45),lam(0x5aa84f),lam(0x2f7446),lam(0x76b852)],
- trunkG=new THREE.CylinderGeometry(0.65,1,1,9),coneG=new THREE.ConeGeometry(1,1,10),ballG=new THREE.IcosahedronGeometry(1,1),boxG=new THREE.BoxGeometry(1,1,1);
+ bark=new THREE.MeshLambertMaterial({map:barkT}),wood=new THREE.MeshLambertMaterial({map:plankT}),greens=[0x3f8f45,0x5aa84f,0x2f7446,0x76b852].map(c=>new THREE.MeshLambertMaterial({color:c,vertexColors:true,side:THREE.DoubleSide})),
+ trunkG=new THREE.CylinderGeometry(0.65,1,1,12),
+ coneG=leaves(260,0.13,r=>{const t=1-Math.sqrt(r()),a=r()*6.283,q=(1-t)*(0.6+r()*0.45),c=new THREE.Vector3(Math.cos(a)*q,t-0.5,Math.sin(a)*q);return [c,new THREE.Vector3(Math.cos(a),0.6,Math.sin(a)).normalize()]}),
+ ballG=leaves(240,0.17,r=>{const n=new THREE.Vector3(r()-0.5,r()-0.5,r()-0.5).normalize();return [n.clone().multiplyScalar(0.6+r()*0.45),n]}),
+ boxG=new THREE.BoxGeometry(1,1,1);
  const part=(g,mat,x,y,z,sx,sy,sz)=>{const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.castShadow=m.receiveShadow=true;scene.add(m);return m};
  const pick=()=>greens[Math.floor(tr()*greens.length)];
  const clear=(x,z,m)=>!ledges.some(L=>Math.abs(x-L.x)<L.hw+m&&Math.abs(z-L.z)<L.hd+m)&&!plaza.some(p=>Math.hypot(x-p[0],z-p[1])<m+1.5)&&!obst.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+m);
@@ -782,8 +801,11 @@ const btn=document.createElement('button');
 btn.style.cssText='position:fixed;right:8px;top:calc(64px + env(safe-area-inset-top,0px));z-index:5;display:none;padding:12px 16px;border:0;border-radius:12px;background:rgba(20,22,26,.8);color:#fff;font:600 14px system-ui;touch-action:none';
 document.body.appendChild(btn);
 const lam=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true,transparent:true});
-const floorM=lam(0xb98a58),wallM=lam(0x8a5a34),roofM=lam(0x5e3519),boxG=new THREE.BoxGeometry(1,1,1);
+const skinM=map=>new THREE.MeshLambertMaterial({map,transparent:true});
+const floorM=skinM(plankT),wallM=skinM(barkT),endM=skinM(endT),roofM=skinM(shingleT),darkM=lam(0x2b2622),stoneM=lam(0x8b8884),boxG=new THREE.BoxGeometry(1,1,1),logG=new THREE.CylinderGeometry(1,1,1,10),rockG=new THREE.DodecahedronGeometry(1);
+shingleT.repeat.set(3,4);
 const box=(mat,x,y,z,w,h,d)=>{const m=new THREE.Mesh(boxG,mat);m.position.set(x,y,z);m.scale.set(w,h,d);m.castShadow=m.receiveShadow=true;site.g.add(m);return m};
+const log=(x,y,z,len,side)=>{const m=box(wallM,x,y,z,0.15,len,0.15);m.geometry=logG;m.material=[wallM,endM,endM];m.rotation.set(side?Math.PI/2:0,0,side?0:Math.PI/2)};
 // local to world, turned so the door faces the builder
 const world=(x,z)=>{const c=Math.cos(site.a),s=Math.sin(site.a);return {x:site.x+x*c+z*s,z:site.z-x*s+z*c}};
 
@@ -796,18 +818,22 @@ function start(){
   return true}
 
 function raise(){
-  if(stage===0)for(let i=0;i<8;i++)box(floorM,-1.75+i*0.5,0.03,0,0.48,0.06,4);
+  if(stage===0){for(let i=0;i<8;i++)box(floorM,-1.75+i*0.5,0.04,0,0.48,0.08,4);
+    for(let t=-2;t<=2;t+=0.5)for(const [x,z] of [[t,-2],[-2,t],[2,t],[t,2]])if(!(z===2&&Math.abs(x)<1)){const m=box(stoneM,x,0.07,z,0.24,0.13,0.22);m.geometry=rockG;m.rotation.y=t*3}}
   if(stage===1){
-    for(let i=0;i<8;i++){const y=0.17+i*0.28;
-      box(wallM,0,y,-2,4.2,0.26,0.24);box(wallM,-2,y,0,0.24,0.26,4.2);box(wallM,2,y,0,0.24,0.26,4.2);
-      for(const k of [-1,1])box(wallM,k*1.4,y,2,1.4,0.26,0.24)}
-    box(wallM,0,2.3,2,4.2,0.26,0.26);
+    for(let i=0;i<8;i++){const y=0.19+i*0.28;
+      log(0,y,-2,4.6);log(-2,y+0.1,0,4.6,true);log(2,y+0.1,0,4.6,true);
+      for(const k of [-1,1])log(k*1.5,y,2,1.6)}
+    log(0,2.34,2,4.6);
+    for(const k of [-1,1])box(floorM,k*0.72,1.1,2,0.12,2.2,0.38);
+    box(floorM,0,1.35,-2.14,1,0.8,0.08);box(darkM,0,1.35,-2.18,0.8,0.6,0.04);box(floorM,0,1.35,-2.21,0.06,0.6,0.03);box(floorM,0,1.35,-2.21,0.8,0.06,0.03);
     const wall=(x,z)=>obst.push({...world(x,z),r:0.45});
     for(let t=-2;t<=2.01;t+=0.4){wall(t,-2);wall(-2,t);wall(2,t)}
     for(const t of [1.2,1.6,2]){wall(t,2);wall(-t,2)}}
   if(stage===2){
     for(const k of [-1,1])box(roofM,k*1.15,3,0,2.75,0.14,4.6).rotation.z=-k*0.5;
-    for(const z of [-2,2])for(let i=0;i<4;i++)box(wallM,0,2.52+i*0.28,z,3.6-i*1,0.28,0.2)}
+    for(const z of [-2,2])for(let i=0;i<4;i++)log(0,2.55+i*0.28,z,3.6-i);
+    log(0,3.68,0,4.8,true)}
 }
 
 function press(){
@@ -837,7 +863,7 @@ update=function(dt){
   btn.style.display=text?'block':'none';
   // see through the walls and roof while inside
   const inside=site&&Math.abs(P.pos.x-site.x)<2&&Math.abs(P.pos.z-site.z)<2;
-  wallM.opacity=inside?0.35:1;roofM.opacity=inside?0.12:1}
+  wallM.opacity=endM.opacity=floorM.opacity=1;wallM.opacity=endM.opacity=inside?0.35:1;roofM.opacity=inside?0.12:1}
 })();
 (function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05);if(ready)update(dt);renderer.render(scene,cam)})();
 }catch(e){fail('This game needs WebGL, which was not available. '+e.message)}
