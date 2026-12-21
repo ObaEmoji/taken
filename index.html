@@ -376,13 +376,13 @@ Promise.all([gunz(ARCHER.draw),gunz(ARCHER.shoot)]).then(([a,b])=>{const ld=new 
  archClips={draw:fix(ld.parse(a,'')),shoot:fix(ld.parse(b,''))}}).catch(e=>console.warn('archer clips',e));
 })().catch(e=>{console.warn(e);toast('Friends failed to load')});
 // Erika's arrows: they fly, drop slightly, stick where they land and hurt villagers
-const arrows=[],arrowG=new THREE.CylinderGeometry(0.015,0.015,0.8,6).rotateX(Math.PI/2),tipG=new THREE.ConeGeometry(0.04,0.12,6).rotateX(Math.PI/2),
-  arrowM=new THREE.MeshLambertMaterial({color:0x7a5230}),tipM=new THREE.MeshLambertMaterial({color:0x9aa0a6});
+const arrows=[],arrowG=new THREE.CylinderGeometry(0.03,0.03,0.9,6).rotateX(Math.PI/2),tipG=new THREE.ConeGeometry(0.08,0.2,6).rotateX(Math.PI/2),
+  arrowM=new THREE.MeshLambertMaterial({color:0xe0b060}),tipM=new THREE.MeshLambertMaterial({color:0x9aa0a6});
 const hostile=n=>!n.duty&&n.angry>0&&n.mode!=='down'&&n.mode!=='getup';
 function fireArrow(f,tg){
  const m=new THREE.Mesh(arrowG,arrowM),tip=new THREE.Mesh(tipG,tipM);tip.position.z=0.45;m.add(tip);
  const y=f.grp.rotation.y;m.position.set(f.grp.position.x+Math.sin(y)*0.5,1.4,f.grp.position.z+Math.cos(y)*0.5);
- const to=new THREE.Vector3(tg.grp.position.x,tg.sit?0.8:1.1,tg.grp.position.z).sub(m.position),time=to.length()/22,v=to.divideScalar(time);v.y+=4.9*time;
+ const to=(tg?new THREE.Vector3(tg.grp.position.x,tg.sit?0.8:1.1,tg.grp.position.z):new THREE.Vector3(m.position.x+Math.sin(y)*18,1,m.position.z+Math.cos(y)*18)).sub(m.position),time=to.length()/18,v=to.divideScalar(time);v.y+=4.9*time;
  scene.add(m);arrows.push({m,v,t:0,stuck:false})}
 function arrowStep(dt){
  for(let i=arrows.length-1;i>=0;i--){const a=arrows[i],p=a.m.position;a.t+=dt;
@@ -409,7 +409,7 @@ function archerStep(f,dt,battle){
   if(f.stage==='draw'&&A.draw.time>=A.draw.getClip().duration-0.1){f.stage='shoot';A.shoot.reset();A.shoot.setEffectiveWeight(1);A.shoot.play();A.draw.crossFadeTo(A.shoot,0.3,false)}
   f.amx.update(dt);
   // one arrow each time the shooting clip passes its halfway point
-  if(f.stage==='shoot'){const half=A.shoot.time>A.shoot.getClip().duration*0.5;if(half&&!f.loosed&&tg&&Math.abs(angDiff(f.grp.rotation.y,ty))<0.25)fireArrow(f,tg);f.loosed=half}
+  if(f.stage==='shoot'){const half=A.shoot.time>A.shoot.getClip().duration*0.5;if(half&&!f.loosed)fireArrow(f,tg&&Math.abs(angDiff(f.grp.rotation.y,ty))<0.5?tg:null);f.loosed=half}
   return true}
  if(f.bo>0){f.bo-=dt;f.amx.update(dt);if(f.bo<=0)f.amx.stopAllAction();return true}
  return false}
