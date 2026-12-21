@@ -574,6 +574,72 @@ async function mkNpc(d){const buf=GZ[d.c]||(GZ[d.c]=await gunz(NPCG[d.c]));
     head:g.scene.getObjectByName('mixamorigHead'),neck:g.scene.getObjectByName('mixamorigNeck')};
   if(!n.sit){n.ob={x:d.x,z:d.z,r:0.75};obst.push(n.ob)}
   NPCS.push(n);npcPick(n)}
+// Cabin villagers: three cabins, two owners each, with daily work
+const JOBS=[];
+(()=>{
+const lam=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true}),bark=new THREE.MeshLambertMaterial({map:barkT}),roof=new THREE.MeshLambertMaterial({map:shingleT}),
+ dark=lam(0x2b2622),stone=lam(0x8b8884),green=lam(0x4f9a3c),soil=lam(0x5a4030),water=lam(0x3f7fb5),bx=new THREE.BoxGeometry(1,1,1),cy=new THREE.CylinderGeometry(1,1,1,10);
+const add=(p,geo,mat,x,y,z,w,h,d)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.scale.set(w,h,d);m.castShadow=m.receiveShadow=true;p.add(m);return m};
+const clear=(x,z,r)=>{for(let i=0;i<300;i++){if(!obst.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+r)&&!ledges.some(L=>Math.abs(x-L.x)<L.hw+r&&Math.abs(z-L.z)<L.hd+r))break;const a=i*2.4,s=0.3+i*0.04;x+=Math.cos(a)*s;z+=Math.sin(a)*s}return{x,z}};
+const w=clear(-9,6,2),well=new THREE.Group();well.position.set(w.x,0,w.z);scene.add(well);
+add(well,cy,stone,0,0.35,0,0.7,0.7,0.7);add(well,cy,water,0,0.72,0,0.55,0.05,0.55);
+for(const k of[-0.65,0.65])add(well,bx,bark,k,1,0,0.1,2,0.1);add(well,bx,roof,0,2.05,0,1.7,0.1,0.9);obst.push({x:w.x,z:w.z,r:1});
+[[15,11],[-16,12],[-8,-17]].forEach(([cx,cz],h)=>{
+ const s=clear(cx,cz,4.5),a=Math.atan2(-s.x,-s.z),g=new THREE.Group();g.position.set(s.x,0,s.z);g.rotation.y=a;scene.add(g);
+ const at=(x,z)=>({x:s.x+x*Math.cos(a)+z*Math.sin(a),z:s.z-x*Math.sin(a)+z*Math.cos(a)});
+ for(let i=0;i<8;i++){const y=0.15+i*0.28;for(const k of[-1.5,1.5]){add(g,cy,bark,0,y,k,0.15,3.8,0.15).rotation.z=Math.PI/2;add(g,cy,bark,k*1.2,y,0,0.15,3.3,0.15).rotation.x=Math.PI/2}}
+ add(g,bx,dark,0,0.85,1.66,0.9,1.7,0.08);
+ for(const k of[-1,1])add(g,bx,roof,k*1,2.8,0,2.4,0.12,3.8).rotation.z=-k*0.5;
+ for(let i=0;i<4;i++)for(const z of[-1.5,1.5])add(g,cy,bark,0,2.35+i*0.24,z,0.12,3-i*0.8,0.12).rotation.z=Math.PI/2;
+ for(const x of[-1.5,-0.75,0,0.75,1.5])for(const z of[-1.3,0,1.3]){const p=at(x,z);obst.push({...p,r:0.7})}
+ add(g,cy,bark,2.9,0.25,1,0.3,0.5,0.3);                       // chopping stump
+ for(let i=0;i<5;i++)add(g,cy,bark,-2.5,0.12+(i>2?0.22:0),-0.3+(i%3)*0.26,0.12,0.9,0.12).rotation.z=Math.PI/2; // wood stack
+ add(g,cy,bark,1.6,0.22,3.3,0.22,1.4,0.22).rotation.z=Math.PI/2;  // seat log
+ add(g,bx,soil,-2.2,0.04,2.8,1.6,0.08,1.4);for(let i=0;i<6;i++)add(g,cy,green,-2.7+(i%3)*0.5,0.2,2.5+(i>2?0.6:0),0.09,0.25,0.09);
+ const t=fruitTrees[h%fruitTrees.length].list[0].m.position,tl=Math.hypot(t.x,t.z)||1,
+  spot=(p,f)=>({x:p.x,z:p.z,yaw:Math.atan2(f.x-p.x,f.z-p.z)}),
+  T={chop:spot(at(3.8,1),at(2.9,1)),stack:spot(at(-3.3,0),at(-2.5,0)),water:spot({x:w.x+1.3,z:w.z},w),home:spot(at(0,2.5),at(0,0)),
+   fruit:spot({x:t.x-t.x/tl*1.1,z:t.z-t.z/tl*1.1},t),garden:spot(at(-2.2,3.9),at(-2.2,2.8)),sit:{...at(1.6,3.3),yaw:a}};
+ const plans=[[['chop',9],['stack',3,'log'],['water',5],['home',3,'bucket'],['sit',12]],[['garden',10],['fruit',7],['home',3,'basket'],['water',5],['garden',6,'bucket'],['sit',9]]];
+ plans.forEach((plan,k)=>{const c=(h*2+k)%4,p=T[plan[0][0]];NPCD.push({c,g:c?'B':'A',x:p.x,z:p.z,yaw:p.yaw,clips:['Idle'],job:{T,plan,h}})})});
+})();
+function carryProp(kind){const m=new THREE.Mesh(new THREE.CylinderGeometry(kind==='log'?0.11:0.18,kind==='log'?0.11:0.14,kind==='log'?0.8:0.26,8),new THREE.MeshLambertMaterial({color:kind==='log'?0x7d5a3d:kind==='bucket'?0x777f88:0xb5853f}));
+ if(kind==='log')m.rotation.z=Math.PI/2;m.position.set(0,1.05,0.42);m.castShadow=true;return m}
+function workStep(n,dt){
+ const J=n.d.job,p=n.grp.position,w=n.w||(n.w={i:0,go:true,t:0,prop:null,off:true});
+ const drop=()=>{if(w.prop){n.grp.remove(w.prop);w.prop=null}};
+ // hit or angry: let the normal villager reactions take over
+ if(n.mode!=='routine'||n.angry>0){drop();w.off=true;return false}
+ if(w.off){w.off=false;w.go=true;w.t=0;n.sit=false;npcPlay(n,'Idle')}
+ if(n.ob){const k=obst.indexOf(n.ob);if(k>=0)obst.splice(k,1);n.ob=null}
+ const night=started&&tod>=DAY-DUSK;
+ if(night!==!!w.night){w.night=night;w.go=true;w.t=0;drop();n.grp.visible=true;n.duty=null;n.sit=false;npcPlay(n,'Idle')}
+ const [task,secs,carry]=night?['home',1e9]:J.plan[w.i],s=J.T[task],time=clock.elapsedTime+J.h*2+n.d.c;w.t+=dt;
+ if(w.go){
+  if(carry&&!w.prop){w.prop=carryProp(carry);n.grp.add(w.prop)}
+  const dx=s.x-p.x,dz=s.z-p.z,d=Math.hypot(dx,dz),v=Math.min(d,1.5*dt);
+  if(d<0.15||w.t>30){p.set(s.x,0,s.z);w.go=false;w.t=0;n.grp.rotation.y=n.yaw=s.yaw;drop();
+   if(night){n.grp.visible=false;n.duty={}}else if(task==='sit'){n.sit=true;npcPlay(n,n.d.c%2?'SitTalk':'SitRub')}return true}
+  n.grp.rotation.y=n.yaw=Math.atan2(dx,dz);p.x+=dx/d*v;p.z+=dz/d*v;
+  for(const o of obst){const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz);if(od<o.r&&od>0.001){p.x=o.x+ox/od*o.r-oz/od*v*0.8;p.z=o.z+oz/od*o.r+ox/od*v*0.8}}
+  npcPose(n,'walk',time);if(w.prop)workArms(n,'carry',time);return true}
+ if(night)return true;
+ if(task!=='sit')workArms(n,task,time);
+ if(w.t>=secs){w.i=(w.i+1)%J.plan.length;w.go=true;w.t=0;if(n.sit){n.sit=false;npcPlay(n,'Idle')}}
+ return true}
+function workArms(n,task,t){
+ const bn=x=>n.grp.getObjectByName('mixamorig'+x),y=n.grp.rotation.y,f=new THREE.Vector3(Math.sin(y),0,Math.cos(y)),l=new THREE.Vector3(f.z,0,-f.x);
+ const d=(fw,up,side)=>f.clone().multiplyScalar(fw).addScaledVector(l,side).setY(up);n.grp.updateMatrixWorld(true);
+ const sw=Math.sin(t*4);
+ if(task==='garden')aim(bn('Spine'),bn('Neck'),d(0.75,0.65,0),1);
+ for(const[S,k]of[['Left',1],['Right',-1]]){let u,v;
+  if(task==='chop'){const up=Math.max(0,sw);u=d(0.6,-0.5+up*1.3,k*0.1);v=d(0.6,-0.3+up*1.3,-k*0.4)}
+  else if(task==='garden'){u=d(0.4,-0.9,k*0.15);v=d(0.5+0.2*Math.sin(t*5+k),-0.8,0)}
+  else if(task==='fruit'){const r=k<0?Math.max(0,Math.sin(t*2)):0;u=d(0.25+r*0.3,-0.9+r*1.6,k*0.2);v=d(0.3,-0.8+r*1.8,0)}
+  else if(task==='water'||task==='stack'){u=d(0.5,-0.75,k*0.15);v=d(0.85,-0.3+0.35*Math.sin(t*3),-k*0.1)}
+  else if(task==='carry'){u=d(0.2,-0.95,k*0.2);v=d(0.95,0,-k*0.15)}
+  else continue;
+  aim(bn(S+'Arm'),bn(S+'ForeArm'),u,1);aim(bn(S+'ForeArm'),bn(S+'Hand'),v,1)}}
 (async()=>{while(!ready)await new Promise(r=>setTimeout(r,150));await loadData('npcs.js');for(const d of NPCD){try{await mkNpc(d)}catch(e){console.warn('npc',e);toast('Villager failed to load: '+(e&&e.message||e))}await new Promise(r=>setTimeout(r,80))}})();
 function atkWin(){
   if(state==='attack'){const t=A.SwordSlash.time;if(t>0.3&&t<0.6)return{p:1,r:1.7,id:atkSeq}}
@@ -657,6 +723,7 @@ function npcPose(n,kind,t){if((kind==='run'||kind==='walk')&&drvPose(n,kind,t))r
   else if(kind==='climb'){leg('UpLeg','Leg',dir(0.55,-0.45+Math.max(0,w)*0.6,k*0.2));leg('Leg','Foot',dir(-0.25,-0.95));leg('Arm','ForeArm',dir(0.5,0.45+w*0.4,k*0.3));leg('ForeArm','Hand',dir(0.3,0.9))}
   else if(k<0){leg('Arm','ForeArm',dir(0.7,-0.15,-0.3));leg('ForeArm','Hand',dir(0.35,0.9))}}}
 function npcDuty(n,i,dt){
+ if(n.d.job)return workStep(n,dt);
  const due=started&&tod>=DAY-DUSK;
  if(!n.duty){if(!due||n.mode!=='routine')return false;const sp=treeSpot(i);if(!sp)return false;
   n.duty={sp,step:'run',t:0,torch:null};if(n.ob){const k=obst.indexOf(n.ob);if(k>=0)obst.splice(k,1);n.ob=null}
