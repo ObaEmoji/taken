@@ -810,5 +810,60 @@ const R=renderer.render.bind(renderer);
 renderer.render=(sc,cam)=>{try{step()}catch(e){console.warn('fx',e)}R(sc,cam);while(saved.length){const [o,q,p]=saved.pop();o.quaternion.copy(q);o.position.copy(p)}};
 })().catch(e=>{console.warn(e);toast('New moves failed to load')});
 </script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/utils/SkeletonUtils.js"></script>
+<script>
+// Abominations: they come at night
+(()=>{
+const CHARS=['Whiteclown_N_Hallin','Parasite_L_Starkie','Warzombie_F_Pedroso','Prisoner_B_Styperek'];
+const CLIPS={walk:'Zombie_Walk',run:'Zombie_Running',bite:'Zombie_Biting',death:'Zombie_Death'};
+const need=[...CHARS,...Object.values(CLIPS)],bufs={},types=[],clips={},Z=[];let ready2=false,wait=3;
+const bare=s=>s.replace(/^mixamorig\d*:?/,'');
+const btn=document.createElement('button'),inp=document.createElement('input');
+btn.textContent='Load abominations (pick the 8 FBX files)';
+btn.style.cssText='position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:99;padding:8px 12px;border-radius:8px';
+inp.type='file';inp.multiple=true;btn.onclick=()=>inp.click();
+function build(){
+  const L=new THREE.FBXLoader();
+  for(const k in CLIPS){const o=L.parse(bufs[CLIPS[k]],''),h=o.getObjectByProperty('name',o.animations[0].tracks[0].name.split('.')[0]);
+    let hips;o.traverse(b=>{if(bare(b.name)==='Hips')hips=b});clips[k]={c:o.animations.reduce((a,b)=>b.duration>a.duration?b:a),y:(hips||h).position.y}}
+  for(const n of CHARS){const o=L.parse(bufs[n],''),names={};let hips,head;
+    o.traverse(b=>{if(b.isBone){const s=bare(b.name);names[s]=names[s]||b.name;if(s==='Hips')hips=hips||b;if(s==='Head')head=head||b}if(b.isMesh)b.frustumCulled=false});
+    o.updateMatrixWorld(true);o.scale.multiplyScalar(1.65/head.getWorldPosition(new THREE.Vector3()).y);
+    const own={};for(const k in clips){const {c,y}=clips[k],r=hips.position.y/y,tr=[];
+      for(const t of c.tracks){const [bn,p]=t.name.split('.'),s=bare(bn);if(!names[s])continue;
+        if(p==='quaternion'){const q=t.clone();q.name=names[s]+'.'+p;tr.push(q)}
+        else if(p==='position'&&s==='Hips'){const q=t.clone();q.name=names[s]+'.'+p;const v=q.values;for(let i=0;i<v.length;i+=3){v[i]=hips.position.x;v[i+1]*=r;v[i+2]=hips.position.z}tr.push(q)}}
+      own[k]=new THREE.AnimationClip(k,c.duration,tr)}
+    types.push({o,own})}
+  ready2=true;btn.remove();toast('The abominations are ready')}
+async function take(name,buf){bufs[name]=buf}
+function tryBuild(){const miss=need.filter(n=>!bufs[n]);if(miss.length){toast('Missing: '+miss.join(', '));return}
+  try{build()}catch(e){console.warn(e);toast('Abominations failed to load: '+e.message)}}
+inp.onchange=async()=>{for(const f of inp.files)await take(f.name.replace(/\.fbx$/i,''),await f.arrayBuffer());tryBuild()};
+(async()=>{try{for(const n of need){const r=await fetch(n+'.fbx');if(!r.ok)throw 0;await take(n,await r.arrayBuffer())}tryBuild()}catch(e){document.body.appendChild(btn)}})();
+function play(z,k){if(z.k===k)return;const a=z.a[k];a.reset();if(k==='death'){a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true}a.play();if(z.k)z.a[z.k].crossFadeTo(a,0.25,false);z.k=k}
+function spawn(){const t=types[Math.random()*types.length|0],m=THREE.SkeletonUtils.clone(t.o),g=new THREE.Group(),ang=Math.random()*6.283;
+  g.add(m);g.position.set(P.pos.x+Math.sin(ang)*18,0,P.pos.z+Math.cos(ang)*18);scene.add(g);
+  const mx=new THREE.AnimationMixer(m),a={};for(const k in t.own)a[k]=mx.clipAction(t.own[k]);
+  const z={g,mx,a,k:null,hp:3,dead:0,hit:null,bit:false,runner:Math.random()<0.35};play(z,'walk');Z.push(z)}
+function kill(z){z.dead=0.01;play(z,'death')}
+function step(dt){if(!ready2||!started)return;
+  if(isNight){wait-=dt;if(wait<=0&&Z.length<Math.min(3+day,8)){spawn();wait=6}}
+  const w=atkWin();
+  for(let i=Z.length-1;i>=0;i--){const z=Z[i],p=z.g.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz)||0.01;
+    z.mx.update(dt);
+    if(z.dead){z.dead+=dt;if(z.dead>5){scene.remove(z.g);z.mx.stopAllAction();Z.splice(i,1)}continue}
+    if(!isNight){kill(z);continue}
+    if(w&&z.hit!==w.id&&d<w.r&&Math.abs(P.pos.y)<0.5&&-(dx*Math.sin(P.yaw)+dz*Math.cos(P.yaw))/d>0.35){z.hit=w.id;z.hp-=w.p;p.x-=dx/d*0.5;p.z-=dz/d*0.5;if(z.hp<=0){kill(z);continue}}
+    z.g.rotation.y=Math.atan2(dx,dz);
+    if(state!=='dead'&&d<1.1&&Math.abs(P.pos.y)<0.5){play(z,'bite');const a=z.a.bite,f=a.time/a.getClip().duration;
+      if(f>0.45&&!z.bit){z.bit=true;takeHit()}else if(f<0.45)z.bit=false}
+    else if(state==='dead'){z.a[z.k].paused=true;continue}
+    else{const run=z.runner&&d<12;play(z,run?'run':'walk');const v=(run?3.4:1.1)*dt;p.x+=dx/d*v;p.z+=dz/d*v}
+    z.a[z.k].paused=false;
+    for(const o of Z){if(o===z||o.dead)continue;const ox=p.x-o.g.position.x,oz=p.z-o.g.position.z,od=Math.hypot(ox,oz);if(od>0&&od<0.8){p.x+=ox/od*(0.8-od)/2;p.z+=oz/od*(0.8-od)/2}}}}
+const base=update;update=function(dt){base(dt);step(dt)};
+})();
+</script>
 </body>
 </html>
