@@ -873,6 +873,36 @@ function coldStep(dt){
   if(isNight&&!coldHint&&cold>15){coldHint=true;toast('The night is cold. Stay by a fire or in a cabin')}
   const show=cold>3||(isNight&&rate<0);cbox.style.display=show?'block':'none';
   if(show){$('ctxt').textContent=why||'Warming up';$('cbar').style.width=cold+'%';$('cbar').style.background=cold>=100?'#ff6b5a':'#7fc4ff'}}
+// night raiders: some villagers turn hostile once night falls, and calm down at dawn
+let raidDay=0,raidToast=0;
+function tint(n,on){if(on&&!n.rm){n.rm=[];n.grp.traverse(o=>{if(o.isMesh&&o.material&&o.material.emissive){n.rm.push([o,o.material]);o.material=o.material.clone();o.material.emissive.setHex(0x7a1010)}})}
+ else if(!on&&n.rm){for(const [o,m] of n.rm){o.material.dispose();o.material=m}n.rm=null}}
+const origDuty=npcDuty;
+npcDuty=function(n,i,dt){
+  if(started&&tod>=DAY-DUSK&&raidDay!==day){raidDay=day;
+    const pool=NPCS.filter(m=>!m.sit&&!m.duty&&m.mode==='routine');
+    for(let k=Math.min(pool.length,Math.min(3,day+1));k>0;k--){const m=pool.splice(Math.floor(Math.random()*pool.length),1)[0];m.raider=day;m.rh=m.hits;m.cd=2;m.wind=0}}
+  if(!n.raider)return origDuty(n,i,dt);
+  if(n.raider<day){ // morning: go home
+    n.raider=0;tint(n,false);if(n.ob){const k=obst.indexOf(n.ob);if(k>=0)obst.splice(k,1);n.ob=null}
+    n.sit=false;n.duty={sp:{},step:'home',t:0,torch:null};return origDuty(n,i,dt)}
+  if(!isNight||state==='dead')return false;
+  if(n.mode!=='routine')return false; // reacting to a hit
+  if(n.hits-n.rh>=5){n.raider=0;tint(n,false);toast('A raider ran off');return false}
+  if(raidToast!==day){raidToast=day;toast('Raiders are coming! Fight them or take shelter')}
+  tint(n,true);
+  const p=n.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz)||1;
+  n.grp.rotation.y=n.yaw=Math.atan2(dx,dz);n.spd=3.3;n.cd-=dt;
+  let pose=null;
+  if(n.wind>0){pose='hold';n.wind-=dt;if(n.wind<=0){if(d<2.1&&P.pos.y<0.6)takeHit();n.cd=1.8}}
+  else if(d<1.5){if(n.cd<=0)n.wind=0.45}
+  else{pose='run';const v=Math.min(d-1.4,3.3*dt);p.x+=dx/d*v;p.z+=dz/d*v;
+    for(const o of obst){if(o===n.ob)continue;const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz);if(od<o.r&&od>0.001){p.x=o.x+ox/od*o.r-oz/od*v*0.8;p.z=o.z+oz/od*o.r+ox/od*v*0.8}}
+    for(const L of ledges){if(L.tree)continue;const ex=L.hw+0.4,ez=L.hd+0.4,lx=p.x-L.x,lz=p.z-L.z;
+      if(Math.abs(lx)<ex&&Math.abs(lz)<ez){if(ex-Math.abs(lx)<ez-Math.abs(lz))p.x=L.x+(lx<0?-ex:ex);else p.z=L.z+(lz<0?-ez:ez)}}}
+  if(n.ob){n.ob.x=p.x;n.ob.z=p.z}
+  if(pose)npcPose(n,pose,clock.elapsedTime+i);
+  return true};
 const base=update;
 update=function(dt){
   base(dt);if(started)regrowStep(dt);coldStep(dt);
