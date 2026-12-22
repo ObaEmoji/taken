@@ -1131,22 +1131,24 @@ function flyStep(dt){
  [...bar.children].forEach(b=>b.style.opacity=spent?0.4:1)}
 
 // Enemies: your FBX character, posed each frame by copying the knight's moves bone by bone
+// story switches: turn these on as the chapters unlock
+const STORY={powers:false,enemies:false,eve:false};
 const foes=[],V=()=>new THREE.Vector3(),UP=new THREE.Vector3(0,1,0);
 const MAP=[['spine_01','spine_02','Spine','Spine1'],['spine_02','spine_03','Spine1','Spine2'],['spine_03','neck_01','Spine2','Neck'],['neck_01','Head','Neck','Head']];
 for(const[s,S]of[['l','Left'],['r','Right']])MAP.push(['clavicle_'+s,'upperarm_'+s,S+'Shoulder',S+'Arm'],['upperarm_'+s,'lowerarm_'+s,S+'Arm',S+'ForeArm'],['lowerarm_'+s,'hand_'+s,S+'ForeArm',S+'Hand'],['thigh_'+s,'calf_'+s,S+'UpLeg',S+'Leg'],['calf_'+s,'foot_'+s,S+'Leg',S+'Foot'],['foot_'+s,'ball_'+s,S+'Foot',S+'ToeBase']);
 const at=o=>o.getWorldPosition(V());
 function basis(a,b,l,r){const y=at(b).sub(at(a)).normalize(),x=at(l).sub(at(r));x.addScaledVector(y,-x.dot(y)).normalize();
  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,V().crossVectors(x,y)))}
-function act(e,name,once){if(e.name===name&&!once)return;const a=e.mix.clipAction(A[name].getClip());a.reset();a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity);a.clampWhenFinished=true;a.play();
+function act(e,name,once){if(e.z)name={Walk:'mxZWalk',Run:'mxZRun',SwordSlash:'mxZBite',mxJab:'mxZBite',mxHook:'mxZBite',mxRound:'mxZBite',Death:'mxZDeath',mxFall:'mxZDeath'}[name]||name;if(e.name===name&&!once)return;const a=e.mix.clipAction(A[name].getClip());a.reset();a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity);a.clampWhenFinished=true;a.play();
  if(e.cur&&e.cur!==a)e.cur.crossFadeTo(a,0.15,false);e.cur=a;e.name=name}
 function reset(e){e.grp.position.set(e.home[0],0,e.home[1]);e.hp=10;e.kv={x:0,z:0};e.mode='chase';e.t=0;e.cool=1;e.name='';act(e,'Idle');bar2(e)}
 function bar2(e){e.hpbar.scale.set(0.8*e.hp/10,0.08,1);e.hpbar.visible=e.hp>0}
 function hurt(e,n,big){if(e.mode==='dead')return;e.hp=Math.max(0,e.hp-n);bar2(e);e.t=0;
  const dx=e.grp.position.x-P.pos.x,dz=e.grp.position.z-P.pos.z,d=Math.hypot(dx,dz)||1,f=big||n>1?6:2.5;e.kv={x:dx/d*f,z:dz/d*f};
  if(!e.hp){e.mode='dead';act(e,A.mxFall?'mxFall':'Death',true)}else if((big||n>2)&&A.mxDown){e.mode='down';act(e,'mxDown',true)}else{e.mode='hurt';act(e,'HitReaction',true)}}
-async function mkFoe(home){
+async function mkFoe(home,data){
  const src=await new Promise(async(ok,no)=>new THREE.GLTFLoader().parse(await gunz(B64),'',ok,no));
- const model=new THREE.FBXLoader().parse(await gunz(window.ENEMY),''),B={};
+ const model=new THREE.FBXLoader().parse(await gunz(data||window.ENEMY),''),B={};
  model.traverse(o=>{if(o.isBone){const k=o.name.replace(/^mixamorig:?/,'');if(!B[k])B[k]=o}
   if(o.isMesh){o.frustumCulled=false;o.castShadow=true;const m=[].concat(o.material)[0];o.material=new THREE.MeshLambertMaterial({map:m.map})}});
  model.updateMatrixWorld(true);
@@ -1157,7 +1159,7 @@ async function mkFoe(home){
   rest:Object.values(B).map(b=>[b,b.quaternion.clone()]),
   hipQ:B.Hips.getWorldQuaternion(new THREE.Quaternion()),hipB:basis(B.Hips,B.Spine,B.LeftUpLeg,B.RightUpLeg),hipY:at(B.Hips).y,srcY:at(S.pelvis).y,
   hpbar:new THREE.Sprite(new THREE.SpriteMaterial({color:0xc0362c}))};
- mix.stopAllAction();e.hpbar.position.y=2.1;e.grp.add(model,e.hpbar);scene.add(e.grp);reset(e);foes.push(e)}
+ mix.stopAllAction();e.hpbar.position.y=2.1;e.grp.add(model,e.hpbar);scene.add(e.grp);e.z=!!data;reset(e);foes.push(e);return e}
 function copyPose(e){const{B,S}=e;e.src.updateMatrixWorld(true);
  for(const[b,q]of e.rest)b.quaternion.copy(q);
  const yaw=new THREE.Quaternion().setFromAxisAngle(UP,e.grp.rotation.y),p=at(S.pelvis);
@@ -1171,22 +1173,23 @@ function foeStep(dt){
  for(const e of foes){const p=e.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz)||0.01,level=Math.abs(P.pos.y)<0.8;e.t+=dt;e.cool-=dt;
   if(w&&e.mode!=='dead'&&e.hitId!==w.id&&level&&d<w.r&&(-dx*Math.sin(P.yaw)-dz*Math.cos(P.yaw))/d>0.35){e.hitId=w.id;hurt(e,w.p,w.big);freeze=w.big?0.1:0.05;shake=w.big?0.3:0.12;const q=V().set(p.x,1.3,p.z);many(12,()=>bit(q,hot,0.12,9,0.25,6))}
   p.x+=e.kv.x*dt;p.z+=e.kv.z*dt;e.kv.x*=Math.exp(-5*dt);e.kv.z*=Math.exp(-5*dt);
-  if(e.mode==='dead'){if(e.t>12)reset(e)}
+  if(e.mode==='dead'){if(e.z){if(e.t>8)e.grp.visible=false}else if(e.t>12)reset(e)}
   else if(e.mode==='down'){if(e.t>A.mxDown.getClip().duration){e.mode='chase';e.cool=0.8}}
   else if(e.mode==='hurt'){if(e.t>0.7){e.mode='chase';e.cool=0.6}}
   else{const face=Math.atan2(dx,dz);
-   if(e.mode==='attack'){if(!e.struck&&e.t>(HITS[e.name]?HITS[e.name].t[0]:0.45)){e.struck=true;if(live&&level&&d<1.9&&Math.abs(angDiff(e.grp.rotation.y,face))<0.9)takeHit()}
+   if(e.mode==='attack'){if(!e.struck&&e.t>(HITS[e.name]?HITS[e.name].t[0]:0.45)){e.struck=true;if(live&&!(e.z&&safe())&&level&&d<1.9&&Math.abs(angDiff(e.grp.rotation.y,face))<0.9)takeHit()}
     if(e.t>(HITS[e.name]?HITS[e.name].t[0]+0.6:1)){e.mode='chase';e.cool=1.4}}
-   else if(live&&d<16){e.grp.rotation.y+=angDiff(e.grp.rotation.y,face)*Math.min(1,8*dt);
+   else if(live&&d<(e.z?80:16)&&!(e.z&&safe())){e.grp.rotation.y+=angDiff(e.grp.rotation.y,face)*Math.min(1,8*dt);
     if(d>1.5){const run=d>5,sp=run?3.4:1.5;act(e,run?'Run':'Walk');p.x+=dx/d*sp*dt;p.z+=dz/d*sp*dt}
     else if(e.cool<=0&&level){e.mode='attack';e.t=0;e.struck=false;act(e,A.mxJab?['mxJab','mxHook','mxRound'].filter(m=>A[m])[Math.floor(Math.random()*['mxJab','mxHook','mxRound'].filter(m=>A[m]).length)]:'SwordSlash',true)}
     else act(e,'Idle')}
    else act(e,'Idle')}
   if(e.mode!=='dead'){for(const o of foes)if(o!==e&&o.mode!=='dead'){const ax=p.x-o.grp.position.x,az=p.z-o.grp.position.z,g=Math.hypot(ax,az);if(g<0.8&&g>0.001){p.x+=ax/g*(0.8-g);p.z+=az/g*(0.8-g)}}
-   for(const b of boxes())boxPush(p,b,0.35)}
+   for(const b of boxes())boxPush(p,b,0.35);
+   if(e.z){for(const f of fires)if(f.flame)keep(p,f.x,f.z,4.5);if(cabin)keep(p,cabin.x,cabin.z,2.4)}}
   e.mix.update(dt);copyPose(e)}}
-(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,200));await loadData('enemies.js');for(const h of[[8,14],[-12,10],[13,-11]])await mkFoe(h)}catch(e){console.warn(e);toast('Enemies did not load: '+e.message)}})();
-(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,200));await loadMoves();toast('New moves ready')}catch(e){console.warn(e);toast('New moves did not load: '+e.message)}})();
+(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,200));if(!STORY.enemies)return;await loadData('enemies.js');for(const h of[[8,14],[-12,10],[13,-11]])await mkFoe(h)}catch(e){console.warn(e);toast('Enemies did not load: '+e.message)}})();
+(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,200));await loadMoves();0}catch(e){console.warn(e);toast('New moves did not load: '+e.message)}})();
 const living=()=>foes.filter(e=>e.mode!=='dead');
 
 // Mixamo moves, converted onto the knight's skeleton. The enemies copy the knight, so they get them too.
@@ -1328,7 +1331,7 @@ function round(text,css){const b=document.createElement('button');b.textContent=
  b.style.cssText='position:fixed;width:58px;height:58px;border-radius:50%;border:3px solid #fff;color:#fff;font-size:24px;z-index:9;display:none;touch-action:none;'+css;document.body.appendChild(b);return b}
 const swap=round('🔄','top:12px;right:16px;background:#2e3540'),zapBtn=round('⚡','right:16px;top:46%;background:#4553d6');
 const press=(b,fn)=>b.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();fn()});
-press(swap,()=>{if(!eve||state!=='free')return;asEve=!asEve;eve.joined=true;eve.move=null;player.visible=!asEve;zapBtn.style.display=asEve?'block':'none';
+press(swap,()=>{if(!eve||state!=='free')return;asEve=!asEve;eve.joined=true;eve.move=null;player.visible=!asEve;bar.style.display=asEve?'none':'';zapBtn.style.display=asEve?'block':'none';
  if(!asEve)eve.grp.position.set(P.pos.x-1.5,0,P.pos.z);toast(asEve?'You are Eve':'You are the knight')});
 press(zapBtn,()=>{if(spent){toast('Chi is refilling');return}if(state!=='free'||P.pos.y>0.1||eve.cast)return;useChi(25);state='cast';loco=null;P.vel.set(0,0,0);play('Idle',0.1);storm(eve)});
 function mirrorKnight(){
@@ -1344,12 +1347,68 @@ function holdAxe(e){stormPose(e);
  if(gripAxe(e)){stormFx(e);return}e.grp.updateMatrixWorld(true);const hand=at(e.B.RightHand),dir=hand.clone().sub(at(e.B.RightForeArm)).normalize();dir.y+=0.9;
  e.axe.position.copy(hand);e.axe.quaternion.setFromUnitVectors(UP,dir.normalize());stormFx(e)}
 // she needs the new moves first
-(async()=>{try{while(!A.mxEveCombo)await new Promise(r=>setTimeout(r,500));await mkEve();toast('Someone is waiting nearby')}catch(e){console.warn(e);toast('Eve did not load: '+e.message)}})();
+(async()=>{try{if(!STORY.eve)return;while(!A.mxEveCombo)await new Promise(r=>setTimeout(r,500));await mkEve();toast('Someone is waiting nearby')}catch(e){console.warn(e);toast('Eve did not load: '+e.message)}})();
+
+// Chapter 1: Abe, the old man
+let abe=null,quest=0,line=0,lines=null,onDone=null;
+const ui=(css,tag)=>{const el=document.createElement(tag||'div');el.style.cssText='position:fixed;z-index:11;display:none;font:14px/1.4 sans-serif;color:#fff;background:rgba(20,24,28,.9);border-radius:10px;padding:10px 12px;'+css;document.body.appendChild(el);return el};
+const goalBox=ui('left:8px;top:145px;max-width:210px'),talkBtn=ui('left:50%;top:40%;transform:translateX(-50%);border:2px solid #ffd23f;font-size:17px','button'),sayBox=ui('left:12px;right:12px;bottom:130px;font-size:15px;z-index:12');
+const count=k=>+((document.querySelector('#slots [data-k='+k+'] b')||{}).textContent)||0;
+const need=3,fruit=()=>count('apple')+count('orange');
+function say(list,done){lines=list;line=0;onDone=done;sayBox.style.display='block';showLine()}
+function showLine(){sayBox.innerHTML='<b style="color:#ffd23f">'+(line||quest?'Abe':'Old man')+'</b><br>'+lines[line]+'<br><small>Tap to continue</small>'}
+sayBox.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();if(++line<lines.length)return showLine();sayBox.style.display='none';lines=null;if(onDone)onDone()});
+talkBtn.textContent='💬 Talk';talkBtn.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();if(lines)return;
+ if(quest===0)say(['Easy, knight. You are not dreaming. My name is Abe.','This is the white world. Someone pulled us out of our lives and left us here to suffer.','A gatekeeper holds the only way home.','Look at the sky. It is getting dark, and at night the monsters come out.','Gather wood and build a cabin, and stay indoors. A tree or a burning fire will also keep them off.','But when the fire dies, they will rush you. Go now.'],()=>{quest=1;tod=DAY-DUSK-60});
+ else say([quest<3?'Cabin, tree or fire. Do not get caught in the open.':'You lived through your first night. Rest. There is more to do.'])});
+const mark1=document.createElement('canvas');mark1.width=mark1.height=64;{const c=mark1.getContext('2d');c.fillStyle='#e0a100';c.font='bold 60px sans-serif';c.textAlign='center';c.fillText('!',32,54)}
+
+// night monsters, the cabin, and what counts as safe
+let cabin=null,zombies=[],spawning=false;
+const keep=(p,x,z,r)=>{const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz)||0.01;if(d<r){p.x=x+dx/d*r;p.z=z+dz/d*r}};
+const inCabin=()=>cabin&&Math.abs(P.pos.x-cabin.x)<1.45&&Math.abs(P.pos.z-cabin.z)<1.45;
+const safe=()=>state==='climb'||P.pos.y>1||inCabin()||fires.some(f=>f.flame&&Math.hypot(f.x-P.pos.x,f.z-P.pos.z)<4);
+function buildCabin(){const x=P.pos.x,z=P.pos.z,g=new THREE.Group(),wood=new THREE.MeshLambertMaterial({color:0x7a4f2c}),roof=new THREE.MeshLambertMaterial({color:0x4a2f1c});
+ const add=(w,h,d,m,px,py,pz)=>{const n=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);n.position.set(px,py,pz);n.castShadow=true;g.add(n);return n};
+ for(let i=0;i<9;i++){const y=0.12+i*0.25;add(3.4,0.23,0.2,wood,0,y,-1.6);add(0.2,0.23,3.4,wood,-1.6,y,0);add(0.2,0.23,3.4,wood,1.6,y,0);for(const sx of[-1.15,1.15])add(1.1,0.23,0.2,wood,sx,y,1.6)}
+ for(const s of[-1,1])add(2.1,0.12,3.8,roof,s*0.9,2.65,0).rotation.z=-s*0.5;
+ g.position.set(x,0,z);scene.add(g);cabin={x,z,g};
+ // walls block walking; the doorway faces +z
+ for(let k=-1.6;k<=1.61;k+=0.4){obst.push({x:x+k,z:z-1.6,r:0.22},{x:x-1.6,z:z+k,r:0.22},{x:x+1.6,z:z+k,r:0.22});if(Math.abs(k)>0.7)obst.push({x:x+k,z:z+1.6,r:0.22})}}
+const cabinBtn=ui('left:50%;top:32%;transform:translateX(-50%);border:2px solid #ffd23f;font-size:16px','button');cabinBtn.textContent='🏠 Build cabin (6 wood)';
+cabinBtn.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();if(cabin||state!=='free'||P.pos.y>0.05)return;if(kit.wood<6){toast('You need 6 wood');return}kit.wood-=6;showKit();buildCabin();toast('Cabin built. Stay inside at night.')});
+async function spawnZombies(){if(spawning||zombies.length)return;spawning=true;
+ try{await loadData('zombie.js');while(!A.mxZDeath)await new Promise(r=>setTimeout(r,300));
+  for(let i=0;i<4;i++){if(!isNight)break;const a=i*1.57+0.6,e=await mkFoe([P.pos.x+Math.sin(a)*15,P.pos.z+Math.cos(a)*15],window.ZOMBIE);zombies.push(e)}}
+ catch(err){console.warn(err);toast('Monsters did not load: '+err.message)}spawning=false}
+function nightStep(){
+ if(quest===0){tod=0;return}
+ if(isNight){spawnZombies();if(quest===1)quest=2}
+ else{if(!spawning){for(const e of zombies){scene.remove(e.grp);foes.splice(foes.indexOf(e),1)}zombies=[]}if(quest===2){quest=3;toast('You survived the night')}}}
+async function mkAbe(){await loadData('abe.js');
+ const src=await new Promise(async(ok,no)=>new THREE.GLTFLoader().parse(await gunz(B64),'',ok,no));
+ const model=new THREE.FBXLoader().parse(await gunz(window.ABE),''),B={},S={};
+ model.traverse(o=>{if(o.isBone){const k=o.name.replace(/^mixamorig:?/,'');if(!B[k])B[k]=o}if(o.isMesh){o.frustumCulled=false;o.castShadow=true;o.material=new THREE.MeshLambertMaterial({map:[].concat(o.material)[0].map})}});
+ model.updateMatrixWorld(true);model.scale.multiplyScalar(1.7/(at(B.HeadTop_End||B.Head).y-at(B.LeftToeBase).y));model.updateMatrixWorld(true);
+ const mix=new THREE.AnimationMixer(src.scene);src.scene.traverse(o=>{S[o.name]=o});mix.clipAction(A.Idle.getClip()).play();mix.update(0);src.scene.updateMatrixWorld(true);
+ const e={grp:new THREE.Group(),B,S,src:src.scene,mix,rest:Object.values(B).map(b=>[b,b.quaternion.clone()]),hipQ:B.Hips.getWorldQuaternion(new THREE.Quaternion()),
+  hipB:basis(B.Hips,B.Spine,B.LeftUpLeg,B.RightUpLeg),hipY:at(B.Hips).y,srcY:at(S.pelvis).y,sign:new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(mark1)}))};
+ e.sign.position.y=2.25;e.sign.scale.set(0.6,0.6,1);e.grp.position.set(5,0,7);e.grp.add(model,e.sign);scene.add(e.grp);abe=e}
+function storyStep(dt){
+ if(!STORY.powers){bar.style.display='none';chiBox.style.display='none'}
+ if(!abe)return;const p=abe.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,near=Math.hypot(dx,dz)<2.6;
+ if(near)abe.grp.rotation.y+=angDiff(abe.grp.rotation.y,Math.atan2(dx,dz))*Math.min(1,5*dt);
+ abe.mix.update(dt);copyPose(abe);boxPush(P.pos,{x:p.x,z:p.z,hw:0.25,hd:0.25},0.3);
+ nightStep();abe.sign.visible=quest===0;talkBtn.style.display=near&&!lines?'block':'none';goalBox.style.display='block';
+ cabinBtn.style.display=quest>0&&!cabin?'block':'none';
+ goalBox.innerHTML=quest===0?'🎯 Talk to the old man (yellow dot)':quest===1?(cabin?'🎯 Get inside before dark':'🎯 Build a cabin · Wood '+Math.min(kit.wood,6)+'/6'):quest===2?(safe()?'🌙 Safe until morning':'⚠️ Get to your cabin, a tree or a fire!'):'✅ You survived the night';
+ const c=document.getElementById('map').getContext('2d');c.fillStyle='#ffd23f';c.beginPath();c.arc(130+p.x*2.2,130+p.z*2.2,7,0,6.283);c.fill()}
+(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,200));await mkAbe()}catch(e){console.warn(e);toast('Abe did not load: '+e.message)}})();
 const before=update;update=function(dt){
  if(freeze>0){freeze-=dt;dt=0}
  before(dt);
  if(cast){cast.t+=dt;if(state!=='free'&&state!=='fly')cast=null;else{if(!cast.done&&cast.t>0.28){cast.done=true;release()}if(state==='free')pose();if(cast.t>0.7||state==='fall')cast=null}}
- comboStep();eveStep(dt);foeStep(dt);flyStep(dt);
+ storyStep(dt);comboStep();eveStep(dt);foeStep(dt);flyStep(dt);
  for(let i=balls.length-1;i>=0;i--){const b=balls[i],p=b.m.position;b.t+=dt;p.addScaledVector(b.f,16*dt);b.m.rotation.x+=dt*14;light.position.copy(p);light.intensity=3;
   b.m.children.forEach((q,k)=>{q.material.rotation+=dt*(k%2?9:-7);q.scale.setScalar([1.7,1.3,0.95][k]*(0.85+Math.random()*0.3))});
   many(3,()=>bit(p,flame,0.55,1.2,0.3,-2,-0.4));if(Math.random()<0.7)bit(p,hot,0.08,5,0.5,8);if(Math.random()<0.5)bit(p,smoke,0.4,0.8,0.9,-1,1.5);
