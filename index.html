@@ -964,14 +964,23 @@ renderer.render=(sc,cam)=>{try{step()}catch(e){console.warn('fx',e)}R(sc,cam);wh
 const beasts=[];let horse,donkey,mounted=false,load=0;
 const KIND={Deer:{h:1.8,hp:2,walk:1.2,run:5},Cow:{h:1.7,hp:3,walk:0.8,run:3},Bull:{h:1.8,hp:4,walk:0.8,run:4},Wolf:{h:1.1,hp:3,walk:1.4,run:3.8},Horse:{h:2.2,walk:1.4,run:5},Donkey:{h:1.7,walk:1.3,run:3.5}};
 const SPAWN=[['Deer',20,-4],['Deer',23,-9],['Deer',-22,-3],['Cow',-20,18],['Bull',21,21],['Wolf',-24,-22],['Horse',4,-4],['Donkey',-4,4]];
-const bar=document.createElement('div');bar.style.cssText='position:fixed;left:50%;bottom:110px;transform:translateX(-50%);display:flex;gap:8px;z-index:9';document.body.appendChild(bar);
+const bar=document.createElement('div');bar.style.cssText='position:fixed;left:12px;top:45%;display:flex;gap:8px;z-index:9';document.body.appendChild(bar);
 const button=fn=>{const b=document.createElement('button');b.style.cssText='display:none;padding:10px 16px;border:0;border-radius:20px;background:#000a;color:#fff;font:600 15px sans-serif';b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();fn()});bar.appendChild(b);return b};
 const rideB=button(()=>{mounted=!mounted;if(!mounted){P.pos.x+=Math.cos(P.yaw)*1.2;P.pos.z-=Math.sin(P.yaw)*1.2}});
 const loadB=button(()=>{if(kit.wood){load+=kit.wood;kit.wood=0;holding=false}else{const n=Math.min(load,20-carried());kit.wood+=n;load-=n}showKit();
  donkey.logs.forEach((m,i)=>m.visible=i<Math.ceil(load/3))});
 function play(a,name){if(a.cn===name)return;const next=a.acts[name];if(!next)return;next.reset();const once=name==='Death';next.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity);next.clampWhenFinished=once;next.play();if(a.cur)a.cur.crossFadeTo(next,0.25,false);a.cur=next;a.cn=name}
-function move(a,yaw,speed,dt){const p=a.grp.position;a.grp.rotation.y=yaw;p.x+=Math.sin(yaw)*speed*dt;p.z+=Math.cos(yaw)*speed*dt;
- if(Math.hypot(p.x,p.z)>28)a.dir=Math.atan2(-p.x,-p.z);for(const b of boxes())boxPush(p,b,0.6);for(const o of obst)if(o.r<1.3){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz);if(d<o.r&&d>0.001){p.x=o.x+dx/d*o.r;p.z=o.z+dz/d*o.r}}}
+const spine=(a,k)=>({x:a.grp.position.x+Math.sin(a.grp.rotation.y)*a.k.h*k,z:a.grp.position.z+Math.cos(a.grp.rotation.y)*a.k.h*k});
+const hit=(x,z)=>boxes().some(b=>boxPush({x,z},b,0.5))||obst.some(o=>o.r<1.3&&Math.hypot(x-o.x,z-o.z)<o.r);
+function unstick(a){const p=a.grp.position;for(const k of[0.6,0,-0.6]){const q=spine(a,k),was={x:q.x,z:q.z};for(const b of boxes())boxPush(q,b,0.45);p.x+=q.x-was.x;p.z+=q.z-was.z}}
+function move(a,yaw,speed,dt){const p=a.grp.position;if(Math.hypot(p.x,p.z)>28)yaw=Math.atan2(-p.x,-p.z);
+ for(const turn of[0,0.6,-0.6,1.2,-1.2,1.9,-1.9,3.14]){const y=yaw+turn;if([1,1.8,2.8].every(r=>!hit(p.x+Math.sin(y)*r,p.z+Math.cos(y)*r))){yaw=y;if(turn)a.dir=y;break}}
+ a.grp.rotation.y=yaw;p.x+=Math.sin(yaw)*speed*dt;p.z+=Math.cos(yaw)*speed*dt;unstick(a)}
+function solidAnimals(){
+ for(const a of beasts){if(a.hp<=0||(a===horse&&mounted))continue;const rad=a.k.h*0.3;
+  for(const k of[0.55,0,-0.55]){const c=spine(a,k);
+   for(const q of[P.pos,...NPCS.filter(n=>!n.sit&&n.grp.visible).map(n=>n.grp.position)]){if(q.y>1.2)continue;const dx=q.x-c.x,dz=q.z-c.z,d=Math.hypot(dx,dz),min=rad+0.35;if(d<min&&d>0.001){q.x=c.x+dx/d*min;q.z=c.z+dz/d*min}}}}
+ for(const b of boxes())if(!mounted&&(b.a!==undefined||P.pos.y<LEDGE_H-0.1))boxPush(P.pos,b,0.35)}
 async function spawn([type,x,z]){
  const k=KIND[type],buf=await gunz(ANIMALS[type]),g=await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'',ok,no));
  g.scene.updateMatrixWorld(true);let lo=1e9,hi=-1e9;const v=new THREE.Vector3();g.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;o.castShadow=true}if(o.isBone){o.getWorldPosition(v);lo=Math.min(lo,v.y);hi=Math.max(hi,v.y)}});
@@ -982,8 +991,8 @@ async function spawn([type,x,z]){
  if(type==='Horse')horse=a;if(type==='Donkey'){donkey=a;a.logs=[...Array(6)].map((_,i)=>{const m=carryProp('log');m.rotation.set(Math.PI/2,0,0);m.position.set(i%2?0.34:-0.34,0.95+Math.floor(i/2)*0.2,-0.1);m.visible=false;grp.add(m);return m})}}
 function step(a,dt){
  a.mx.update(dt);const p=a.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz),to=Math.atan2(dx,dz),k=a.k;a.t-=dt;a.cool-=dt;a.fear-=dt;
- if(a===horse){if(mounted){p.set(P.pos.x,0,P.pos.z);a.grp.rotation.y=P.yaw;const v=Math.hypot(P.vel.x,P.vel.z);play(a,v>2.5?'Gallop':v>0.2?'Walk':'Idle')}else play(a,'Idle');return}
- if(a===donkey){const go=d>3&&!mounted||d>5;if(go){const v=d>7?k.run:k.walk*1.3;nav(a,P.pos.x,P.pos.z,v*dt);play(a,v>2?'Gallop':'Walk')}else play(a,'Idle');return}
+ if(a===horse){if(mounted){p.set(P.pos.x,0,P.pos.z);a.grp.rotation.y=P.yaw;const v=pace;play(a,v>2.5?'Gallop':v>0.2?'Walk':'Idle')}else play(a,'Idle');return}
+ if(a===donkey){const go=d>3&&!mounted||d>5;if(go){const v=d>7?k.run:k.walk*1.3;nav(a,P.pos.x,P.pos.z,v*dt);unstick(a);play(a,v>2?'Gallop':'Walk')}else play(a,'Idle');return}
  if(a.hp<=0){if(d<1.6&&P.hp<100&&!a.eaten){a.eaten=true;setHP(Math.min(100,P.hp+30));toast('You ate the meat  +30')}
   if(a.t<0){a.hp=k.hp;a.eaten=false;p.set(a.home[0],0,a.home[1]);play(a,'Idle')}return}
  const w=atkWin();
@@ -993,15 +1002,27 @@ function step(a,dt){
  if(a.fear>0||(a.type==='Deer'&&d<4)){a.fear=Math.max(a.fear,1);move(a,Math.hypot(p.x,p.z)>27?a.dir:to+Math.PI,k.run,dt);play(a,'Gallop');return}
  if(a.t<0){a.t=3+Math.random()*5;a.mode=Math.floor(Math.random()*3);a.dir=Math.random()*6.28}
  if(a.mode===0){move(a,a.dir,k.walk,dt);play(a,'Walk')}else play(a,a.mode===1?'Eating':'Idle')}
+let pace=0,seat=0;
+const input=moveInput;moveInput=()=>mounted?{x:0,y:0,m:0}:input();
+function ride(dt){const i=input();pace=0;if(state!=='free'||i.m<=0.12)return;
+ const fx=Math.sin(camYaw),fz=Math.cos(camYaw),x=fx*i.y-fz*i.x,z=fz*i.y+fx*i.x,l=Math.hypot(x,z)||1;pace=i.m<0.6?2:7;
+ P.yaw=Math.atan2(x,z);P.pos.x+=x/l*pace*dt;P.pos.z+=z/l*pace*dt;
+ const q={x:P.pos.x+x/l*1.3,z:P.pos.z+z/l*1.3},was={x:q.x,z:q.z};for(const b of boxes())boxPush(q,b,0.45);P.pos.x+=q.x-was.x;P.pos.z+=q.z-was.z}
+function backHeight(){horse.grp.updateMatrixWorld(true);const h=new THREE.Raycaster(new THREE.Vector3(horse.grp.position.x,6,horse.grp.position.z),new THREE.Vector3(0,-1,0)).intersectObject(horse.grp,true)[0];
+ return h&&h.point.y>0.8&&h.point.y<1.8?h.point.y:1.35}
 function riderPose(){
- player.position.set(P.pos.x,P.pos.y+0.55,P.pos.z);player.updateMatrixWorld(true);
- const y=P.yaw,f=new THREE.Vector3(Math.sin(y),0,Math.cos(y)),l=new THREE.Vector3(f.z,0,-f.x),bn=x=>player.getObjectByName('mixamorig'+x);
- for(const[S,s]of[['Left',1],['Right',-1]]){const d=(fw,up,side)=>f.clone().multiplyScalar(fw).addScaledVector(l,side*s).setY(up);
-  if(bn(S+'UpLeg')){aim(bn(S+'UpLeg'),bn(S+'Leg'),d(0.55,-0.5,0.65),1);aim(bn(S+'Leg'),bn(S+'Foot'),d(-0.15,-1,0.05),1)}}}
+ if(!seat)seat=backHeight();
+ player.position.copy(P.pos);player.updateMatrixWorld(true);
+ const y=P.yaw,f=new THREE.Vector3(Math.sin(y),0,Math.cos(y)),l=new THREE.Vector3(f.z,0,-f.x),bn=x=>player.getObjectByName(x),hips=bn('pelvis');
+ if(hips)player.position.y+=seat+0.1-wp(hips).y+P.pos.y;else player.position.y+=seat-0.9;
+ player.updateMatrixWorld(true);
+ for(const[S,s]of[['l',1],['r',-1]]){const d=(fw,up,side)=>f.clone().multiplyScalar(fw).addScaledVector(l,side*s).setY(up),t=bn('thigh_'+S),c=bn('calf_'+S),ft=bn('foot_'+S);
+  if(t&&c&&ft){aim(t,c,d(0.6,-0.45,0.65),1);player.updateMatrixWorld(true);aim(c,ft,d(-0.2,-1,0),1)}}}
 const base=update;update=function(dt){
  if(mounted&&(state==='dead'||state==='climb'))mounted=false;
- if(mounted&&state==='free'){P.pos.x+=P.vel.x*dt*0.8;P.pos.z+=P.vel.z*dt*0.8}
+ if(mounted){P.vel.set(0,0,0);ride(dt)}
  base(dt);for(const a of beasts)step(a,dt);
+ solidAnimals();
  if(mounted)riderPose();
  const c=$('map').getContext('2d'),DOT={Deer:'#b5651d',Cow:'#ff8ac2',Bull:'#e53935',Wolf:'#a855f7',Horse:'#3b82f6',Donkey:'#22d3ee'};
  for(const b of beasts){if(b.hp<=0)continue;c.fillStyle=DOT[b.type];c.beginPath();c.arc(130+b.grp.position.x*2.2,130+b.grp.position.z*2.2,6,0,6.283);c.fill()}
