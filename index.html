@@ -1053,7 +1053,7 @@ function mark(x,z,size,cracks){const c=document.createElement('canvas');c.width=
 const many=(n,fn)=>{for(let i=0;i<n;i++)fn(i)};
 const input=moveInput;moveInput=()=>cast?{x:0,y:0,m:0}:input();
 const bar=document.createElement('div');bar.style.cssText='position:fixed;left:12px;top:48%;display:flex;flex-direction:column;gap:10px;z-index:9';document.body.appendChild(bar);
-for(const[kind,label,col]of[['fire','🔥 Fire','#c2410c'],['earth','🪨 Earth','#6b4f36']]){const b=document.createElement('button');b.textContent=label;
+for(const[kind,label,col]of[['fire','🔥 Fire','#c2410c'],['earth','🪨 Earth','#6b4f36'],['steam','💨 Steam','#3f6f86']]){const b=document.createElement('button');b.textContent=label;
  b.style.cssText='padding:14px 16px;border:0;border-radius:24px;color:#fff;font:600 15px sans-serif;background:'+col;
  b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(!ready||cast||state!=='free'||(kind==='earth'&&P.pos.y>0.1))return;aimYaw();P.vel.set(0,0,0);cast={kind,t:0,done:false}});bar.appendChild(b)}
 const fwd=()=>new THREE.Vector3(Math.sin(P.yaw),0,Math.cos(P.yaw));
@@ -1070,6 +1070,7 @@ function pose(){
   for(const[S,s]of[['l',1],['r',-1]]){set('upperarm_'+S,'lowerarm_'+S,hit?d(0.8,0.4,s*0.3):d(0.3,-0.8,s*0.5));set('lowerarm_'+S,'hand_'+S,hit?d(0.3,1):d(0.8,-0.2))}}}
 function release(){
  const f=fwd();
+ if(cast.kind==='steam'){addVent(P.pos.x+f.x*1.8,P.pos.z+f.z*1.8);return}
  if(cast.kind==='fire'){const m=new THREE.Group();[[flame,1.7],[flame,1.3],[hot,0.95]].forEach(([tx,z])=>{const q=sprite(tx);q.scale.setScalar(z);m.add(q)});
   m.position.copy(P.pos).addScaledVector(f,0.9);m.position.y+=1.3;scene.add(m);balls.push({m,f,t:0});shake=0.1;many(10,()=>bit(m.position,hot,0.25,6,0.3,4))}
  else{const c={x:P.pos.x+f.x*2.2,z:P.pos.z+f.z*2.2},box={x:c.x,z:c.z,hw:1.7,hd:0.4,a:P.yaw},g=new THREE.Group();g.position.set(c.x,-2.8,c.z);g.rotation.y=P.yaw;scene.add(g);
@@ -1084,9 +1085,29 @@ function explode(p){
  const near=q=>Math.hypot(q.x-p.x,q.z-p.z)<1.8&&Math.abs(q.y+1-p.y)<1.8,f=fwd();
  for(const n of NPCS)if(n.grp.visible&&n.mode!=='down'&&near(n.grp.position))npcHit(n,2,f.x,f.z);
  for(const a of window.beasts||[])if(a.hp>0&&near(a.grp.position)){a.hp-=2;a.fear=8;if(a.hp<=0){a.cn='';const k=a.acts.Death;if(k){k.reset().setLoop(THREE.LoopOnce,1).play();k.clampWhenFinished=true;if(a.cur)a.cur.crossFadeTo(k,0.2,false);a.cur=k;a.cn='Death'}a.t=40}}}
+// steam vents: stomp one into the ground, then run onto it to be launched
+// blue-grey puffs, because white steam would vanish against the white world
+const vapour=puff([[0,'rgba(150,180,200,.75)'],[1,'rgba(150,180,200,0)']],16),vents=[];let flying=false;
+const ventG=new THREE.TorusGeometry(0.6,0.1,8,24),holeG=new THREE.CircleGeometry(0.55,24),ventM=new THREE.MeshLambertMaterial({color:0x5b6770}),holeM=new THREE.MeshBasicMaterial({color:0x1d262c});
+function jet(v,n,speed){for(let i=0;i<n;i++){bit(new THREE.Vector3(v.x+(Math.random()-0.5)*0.6,v.y+0.15,v.z+(Math.random()-0.5)*0.6),vapour,0.35,0.6,0.8,-1,2);const b=bits[bits.length-1];if(b)b.v.y=speed*(0.5+Math.random()*0.5)}}
+function dropVent(i){scene.remove(vents[i].g);vents.splice(i,1)}
+function addVent(x,z){const v={x,z,y:groundAt(x,z),t:0,wait:0,g:new THREE.Group()};
+ const ring=new THREE.Mesh(ventG,ventM),hole=new THREE.Mesh(holeG,holeM);ring.rotation.x=hole.rotation.x=-Math.PI/2;hole.position.y=0.02;ring.position.y=0.06;v.g.add(hole,ring);v.g.position.set(x,v.y,z);scene.add(v.g);
+ vents.push(v);if(vents.length>3)dropVent(0);jet(v,24,7);shake=0.2;
+ const f=fwd();for(const n of NPCS)if(n.grp.visible&&n.mode!=='down'&&Math.hypot(n.grp.position.x-x,n.grp.position.z-z)<1.2)npcHit(n,2,f.x,f.z)}
+function ventStep(dt){
+ for(let i=vents.length-1;i>=0;i--){const v=vents[i];v.t+=dt;v.wait-=dt;
+  if(v.t>15){dropVent(i);continue}
+  if(Math.random()<dt*9)jet(v,1,2.5);
+  if(state==='free'&&v.wait<=0&&Math.abs(P.pos.y-v.y)<0.3&&Math.hypot(P.pos.x-v.x,P.pos.z-v.z)<0.7){
+   startFall();P.vy=9.5;P.pos.y+=0.25;flying=true;v.wait=1;shake=0.2;jet(v,30,10)}}
+ if(state!=='fall')flying=false;
+ else if(flying){const i=moveInput();if(i.m>0.12){const fx=Math.sin(camYaw),fz=Math.cos(camYaw),wx=fx*i.y-fz*i.x,wz=fz*i.y+fx*i.x,l=Math.hypot(wx,wz)||1;
+   P.vel.lerp(new THREE.Vector3(wx/l*4.5,0,wz/l*4.5),1-Math.exp(-6*dt));P.yaw=Math.atan2(wx,wz)}}}
 const before=update;update=function(dt){
  before(dt);
  if(cast){cast.t+=dt;if(state!=='free')cast=null;else{if(!cast.done&&cast.t>0.28){cast.done=true;release()}pose();if(cast.t>0.7)cast=null}}
+ ventStep(dt);
  for(let i=balls.length-1;i>=0;i--){const b=balls[i],p=b.m.position;b.t+=dt;p.addScaledVector(b.f,16*dt);b.m.rotation.x+=dt*14;light.position.copy(p);light.intensity=3;
   b.m.children.forEach((q,k)=>{q.material.rotation+=dt*(k%2?9:-7);q.scale.setScalar([1.7,1.3,0.95][k]*(0.85+Math.random()*0.3))});
   many(3,()=>bit(p,flame,0.55,1.2,0.3,-2,-0.4));if(Math.random()<0.7)bit(p,hot,0.08,5,0.5,8);if(Math.random()<0.5)bit(p,smoke,0.4,0.8,0.9,-1,1.5);
