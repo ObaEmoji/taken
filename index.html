@@ -814,7 +814,7 @@ $('pck').addEventListener('pointerdown',e=>{e.preventDefault();startPick()});add
 (()=>{
 const STAGES=[['Floor',10],['Walls',20],['Roof',15]];
 let site=null,stage=0,have=0,regrow=0;
-const btn=document.createElement('button');
+const btn=document.createElement('button');btn.dataset.work='1';
 btn.style.cssText='position:fixed;right:8px;top:calc(64px + env(safe-area-inset-top,0px));z-index:5;display:none;padding:12px 16px;border:0;border-radius:12px;background:rgba(20,22,26,.8);color:#fff;font:600 14px system-ui;touch-action:none';
 document.body.appendChild(btn);
 const lam=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true,transparent:true});
@@ -1013,14 +1013,23 @@ function backHeight(){horse.grp.updateMatrixWorld(true);const h=new THREE.Raycas
 function riderPose(){
  if(!seat)seat=backHeight();
  player.position.copy(P.pos);player.updateMatrixWorld(true);
+ const a=horse.cur,beat=a?a.time/a.getClip().duration*Math.PI*2:0,amp=pace>2.5?1:pace>0?0.4:0,bob=Math.max(0,Math.sin(beat))*0.11*amp,rock=Math.sin(beat+1)*0.12*amp,lean=(pace>2.5?0.55:pace>0?0.3:0.12)+rock;
  const y=P.yaw,f=new THREE.Vector3(Math.sin(y),0,Math.cos(y)),l=new THREE.Vector3(f.z,0,-f.x),bn=x=>player.getObjectByName(x),hips=bn('pelvis');
- if(hips)player.position.y+=seat+0.1-wp(hips).y+P.pos.y;else player.position.y+=seat-0.9;
+ if(hips)player.position.y+=seat+0.1-wp(hips).y+P.pos.y+bob;else player.position.y+=seat-0.9;
  player.updateMatrixWorld(true);
  for(const[S,s]of[['l',1],['r',-1]]){const d=(fw,up,side)=>f.clone().multiplyScalar(fw).addScaledVector(l,side*s).setY(up),t=bn('thigh_'+S),c=bn('calf_'+S),ft=bn('foot_'+S);
-  if(t&&c&&ft){aim(t,c,d(0.6,-0.45,0.65),1);player.updateMatrixWorld(true);aim(c,ft,d(-0.2,-1,0),1)}}}
+  if(t&&c&&ft){aim(t,c,d(0.6,-0.45,0.65),1);player.updateMatrixWorld(true);aim(c,ft,d(-0.2,-1,0),1)}}
+ // torso leans towards the neck, head stays up, both hands forward on the reins
+ const turnTo=(from,to,dir)=>{const u=bn(from),v=bn(to);if(u&&v){player.updateMatrixWorld(true);aim(u,v,dir,1)}},dirF=(fw,up)=>f.clone().multiplyScalar(fw).setY(up);
+ turnTo('spine_01','spine_02',dirF(lean,1));turnTo('spine_02','spine_03',dirF(lean,1));turnTo('neck_01','head',dirF(0.15,1));
+ for(const[S,s]of[['l',1],['r',-1]]){turnTo('upperarm_'+S,'lowerarm_'+S,dirF(0.55+rock*0.5,-0.75).addScaledVector(l,s*0.18));
+  turnTo('lowerarm_'+S,'hand_'+S,dirF(1,-0.2+rock*0.4).addScaledVector(l,-s*0.2))}}
+// no fighting or picking things up from the saddle
+const css=document.createElement('style');css.textContent='body.riding #atk,body.riding #hvy,body.riding #blk,body.riding #clm,body.riding #pck,body.riding #use,body.riding [data-work]{display:none!important}';document.head.appendChild(css);
+function noFighting(){document.body.classList.toggle('riding',mounted);if(mounted){atkQueued=-9;blockHeld=false;holding=false}}
 const base=update;update=function(dt){
  if(mounted&&(state==='dead'||state==='climb'))mounted=false;
- if(mounted){P.vel.set(0,0,0);ride(dt)}
+ noFighting();if(mounted){P.vel.set(0,0,0);ride(dt)}
  base(dt);for(const a of beasts)step(a,dt);
  solidAnimals();
  if(mounted)riderPose();
