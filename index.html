@@ -1217,18 +1217,19 @@ async function loadMoves(){await loadData('moves.js');
 function startMove(name){
  let best=null,bd=4;for(const e of living()){const d=Math.hypot(e.grp.position.x-P.pos.x,e.grp.position.z-P.pos.z);if(d<bd){bd=d;best=e}}
  if(best)P.yaw=Math.atan2(best.grp.position.x-P.pos.x,best.grp.position.z-P.pos.z);else aimYaw();
+ if(asEve)name=EVE_MOVES[name]||name;
  state='combo';loco=null;atkQueued=-9;P.vel.set(0,0,0);combo={name,id:++atkSeq,z:0,foe:best};play(name,0.08);A[name].setEffectiveTimeScale(1.5)}
 const oldAttack=fireAttack;
 fireAttack=t=>{atkType=t;const m=t==='L'?'mxJab':Math.hypot(P.vel.x,P.vel.z)>3.2?'mxBike':'mxRound';if(!A[m])return oldAttack(t);startMove(m)};
 const oldWin=atkWin;
 atkWin=()=>{if(state!=='combo')return oldWin();const t=A[combo.name].time,i=HITS[combo.name].t.findIndex(h=>Math.abs(t-h)<0.08);
- if(i<0)return null;const big=combo.name==='mxRound'||combo.name==='mxBike'||(combo.name==='mxKnee'&&i===HITS.mxKnee.t.length-1);return{p:big?2:1,r:2,id:combo.id*100+i,big}};
+ if(i<0)return null;const big=combo.name==='mxEveFlip'||combo.name==='mxEveKick'||combo.name==='mxRound'||combo.name==='mxBike'||(combo.name==='mxKnee'&&i===HITS.mxKnee.t.length-1);return{p:big?2:1,r:2,id:combo.id*100+i,big}};
 function comboStep(){
  if(state!=='combo')return;const a=A[combo.name],h=HITS[combo.name],t=a.time,z=h.root[Math.min(h.root.length-1,Math.floor(t*30))];
  const f=fwd(),gap=combo.foe?Math.hypot(combo.foe.grp.position.x-P.pos.x,combo.foe.grp.position.z-P.pos.z):9;
  let step=z-combo.z;combo.z=z;if(t<h.t[0]&&gap>1.3&&gap<4)step+=0.08;if(step>0&&gap<0.9)step=0;
  P.pos.addScaledVector(f,step);pushOut();player.position.copy(P.pos);player.rotation.y=P.yaw;
- const next={mxJab:'mxHook',mxHook:'mxKnee'}[combo.name];
+ const next={mxJab:'mxHook',mxHook:'mxKnee',mxEveCombo:'mxHook',mxEveHook:'mxKnee'}[combo.name];
  if(A[atkType==='H'?'mxRound':next]&&next&&t>h.t[0]+0.12&&clock.elapsedTime-atkQueued<0.9)startMove(atkType==='H'?'mxRound':next);
  else if(t>=Math.min(a.getClip().duration-0.05,h.t[h.t.length-1]+0.45)){state='free';loco=null;stanceT=3}}
 
@@ -1258,7 +1259,7 @@ async function mkEve(){await loadData('eve.js');
  mix.stopAllAction();act(e,'Idle');e.grp.position.set(-3,0,6);e.grp.rotation.y=Math.PI;e.grp.add(model);scene.add(e.grp,e.axe);eve=e}
 function eveStep(dt){
  for(let i=bolts.length-1;i>=0;i--){const b=bolts[i];b.t-=dt;if(b.t<=0){scene.remove(b.g);bolts.splice(i,1)}}
- const e=eve;if(!e)return;const p=e.grp.position;e.t+=dt;e.cool-=dt;e.zap-=dt;
+ const e=eve;if(!e)return;swap.style.display='block';if(asEve){mirrorKnight();holdAxe(e);return}const p=e.grp.position;e.t+=dt;e.cool-=dt;e.zap-=dt;
  const gap=Math.hypot(P.pos.x-p.x,P.pos.z-p.z);
  if(!e.joined){if(gap<2.2){e.joined=true;toast('Eve joined your team')}}
  else{let foe=null,best=10;for(const f of living()){const d=f.grp.position.distanceTo(p);if(d<best&&f.grp.position.distanceTo(P.pos)<12){best=d;foe=f}}
@@ -1272,8 +1273,25 @@ function eveStep(dt){
    else{const list=['mxEveHook','mxEveFlip','mxEveKick','mxEveCombo'].filter(m=>A[m]);
     if(foe&&e.cool<=0&&list.length){e.move=list[Math.floor(Math.random()*list.length)];e.t=0;e.hit=0;act(e,e.move,true)}else act(e,'Idle')}}
   for(const b of boxes())boxPush(p,b,0.3)}
- e.mix.update(dt);copyPose(e);e.grp.updateMatrixWorld(true);
- const hand=at(e.B.RightHand),dir=hand.clone().sub(at(e.B.RightForeArm)).normalize();dir.y+=0.9;
+ e.mix.update(dt);copyPose(e);holdAxe(e)}
+// switching: the knight's skeleton still does the moving, hidden, and Eve copies it
+let asEve=false;
+const EVE_MOVES={mxJab:'mxEveCombo',mxHook:'mxEveHook',mxKnee:'mxEveKick',mxRound:'mxEveFlip',mxBike:'mxEveFlip'};
+function round(text,css){const b=document.createElement('button');b.textContent=text;
+ b.style.cssText='position:fixed;width:58px;height:58px;border-radius:50%;border:3px solid #fff;color:#fff;font-size:24px;z-index:9;display:none;touch-action:none;'+css;document.body.appendChild(b);return b}
+const swap=round('🔄','top:12px;right:16px;background:#2e3540'),zapBtn=round('⚡','right:16px;top:46%;background:#4553d6');
+const press=(b,fn)=>b.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();fn()});
+press(swap,()=>{if(!eve||state!=='free')return;asEve=!asEve;eve.joined=true;eve.move=null;player.visible=!asEve;zapBtn.style.display=asEve?'block':'none';
+ if(!asEve)eve.grp.position.set(P.pos.x-1.5,0,P.pos.z);toast(asEve?'You are Eve':'You are the knight')});
+press(zapBtn,()=>{if(spent){toast('Chi is refilling');return}if(state!=='free'&&state!=='combo')return;
+ let foe=null,best=14;for(const f of living()){const d=f.grp.position.distanceTo(P.pos);if(d<best){best=d;foe=f}}
+ const f=fwd();thunder(foe?foe.grp.position:P.pos.clone().addScaledVector(f,4));if(foe)hurt(foe,4,true);useChi(25)});
+function mirrorKnight(){
+ const pos=player.position.clone(),rot=player.rotation.clone();player.position.set(0,0,0);player.rotation.set(0,0,0);player.updateMatrixWorld(true);
+ const S={};player.traverse(o=>{if(!S[o.name])S[o.name]=o});
+ eve.grp.position.copy(P.pos);eve.grp.rotation.y=P.yaw;copyPose({...eve,S,src:player});
+ player.position.copy(pos);player.rotation.copy(rot);player.updateMatrixWorld(true)}
+function holdAxe(e){e.grp.updateMatrixWorld(true);const hand=at(e.B.RightHand),dir=hand.clone().sub(at(e.B.RightForeArm)).normalize();dir.y+=0.9;
  e.axe.position.copy(hand);e.axe.quaternion.setFromUnitVectors(UP,dir.normalize())}
 // she needs the new moves first
 (async()=>{try{while(!A.mxEveCombo)await new Promise(r=>setTimeout(r,500));await mkEve();toast('Someone is waiting nearby')}catch(e){console.warn(e);toast('Eve did not load: '+e.message)}})();
