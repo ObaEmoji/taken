@@ -1139,10 +1139,11 @@ function basis(a,b,l,r){const y=at(b).sub(at(a)).normalize(),x=at(l).sub(at(r));
  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,V().crossVectors(x,y)))}
 function act(e,name,once){if(e.name===name&&!once)return;const a=e.mix.clipAction(A[name].getClip());a.reset();a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity);a.clampWhenFinished=true;a.play();
  if(e.cur&&e.cur!==a)e.cur.crossFadeTo(a,0.15,false);e.cur=a;e.name=name}
-function reset(e){e.grp.position.set(e.home[0],0,e.home[1]);e.hp=5;e.mode='chase';e.t=0;e.cool=1;e.name='';act(e,'Idle');bar2(e)}
-function bar2(e){e.hpbar.scale.set(0.8*e.hp/5,0.08,1);e.hpbar.visible=e.hp>0}
-function hurt(e,n){if(e.mode==='dead')return;e.hp=Math.max(0,e.hp-n);bar2(e);e.t=0;
- if(!e.hp){e.mode='dead';act(e,'Death',true)}else{e.mode='hurt';act(e,'HitReaction',true)}}
+function reset(e){e.grp.position.set(e.home[0],0,e.home[1]);e.hp=10;e.kv={x:0,z:0};e.mode='chase';e.t=0;e.cool=1;e.name='';act(e,'Idle');bar2(e)}
+function bar2(e){e.hpbar.scale.set(0.8*e.hp/10,0.08,1);e.hpbar.visible=e.hp>0}
+function hurt(e,n,big){if(e.mode==='dead')return;e.hp=Math.max(0,e.hp-n);bar2(e);e.t=0;
+ const dx=e.grp.position.x-P.pos.x,dz=e.grp.position.z-P.pos.z,d=Math.hypot(dx,dz)||1,f=big||n>1?6:2.5;e.kv={x:dx/d*f,z:dz/d*f};
+ if(!e.hp){e.mode='dead';act(e,A.Fall?'Fall':'Death',true)}else if((big||n>2)&&A.Down){e.mode='down';act(e,'Down',true)}else{e.mode='hurt';act(e,'HitReaction',true)}}
 async function mkFoe(home){
  const src=await new Promise(async(ok,no)=>new THREE.GLTFLoader().parse(await gunz(B64),'',ok,no));
  const model=new THREE.FBXLoader().parse(await gunz(window.ENEMY),''),B={};
@@ -1168,26 +1169,72 @@ function copyPose(e){const{B,S}=e;e.src.updateMatrixWorld(true);
 function foeStep(dt){
  const intro=document.getElementById('intro'),live=!(intro&&intro.offsetParent)&&state!=='dead',w=atkWin();
  for(const e of foes){const p=e.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz)||0.01,level=Math.abs(P.pos.y)<0.8;e.t+=dt;e.cool-=dt;
-  if(w&&e.mode!=='dead'&&e.hitId!==w.id&&level&&d<w.r&&(-dx*Math.sin(P.yaw)-dz*Math.cos(P.yaw))/d>0.35){e.hitId=w.id;hurt(e,w.p)}
+  if(w&&e.mode!=='dead'&&e.hitId!==w.id&&level&&d<w.r&&(-dx*Math.sin(P.yaw)-dz*Math.cos(P.yaw))/d>0.35){e.hitId=w.id;hurt(e,w.p,w.big);freeze=w.big?0.1:0.05;shake=w.big?0.3:0.12;const q=V().set(p.x,1.3,p.z);many(12,()=>bit(q,hot,0.12,9,0.25,6))}
+  p.x+=e.kv.x*dt;p.z+=e.kv.z*dt;e.kv.x*=Math.exp(-5*dt);e.kv.z*=Math.exp(-5*dt);
   if(e.mode==='dead'){if(e.t>12)reset(e)}
+  else if(e.mode==='down'){if(e.t>A.Down.getClip().duration){e.mode='chase';e.cool=0.8}}
   else if(e.mode==='hurt'){if(e.t>0.7){e.mode='chase';e.cool=0.6}}
   else{const face=Math.atan2(dx,dz);
-   if(e.mode==='attack'){if(!e.struck&&e.t>0.45){e.struck=true;if(live&&level&&d<1.9&&Math.abs(angDiff(e.grp.rotation.y,face))<0.9)takeHit()}
-    if(e.t>1){e.mode='chase';e.cool=1.4}}
+   if(e.mode==='attack'){if(!e.struck&&e.t>(HITS[e.name]?HITS[e.name].t[0]:0.45)){e.struck=true;if(live&&level&&d<1.9&&Math.abs(angDiff(e.grp.rotation.y,face))<0.9)takeHit()}
+    if(e.t>(HITS[e.name]?HITS[e.name].t[0]+0.6:1)){e.mode='chase';e.cool=1.4}}
    else if(live&&d<16){e.grp.rotation.y+=angDiff(e.grp.rotation.y,face)*Math.min(1,8*dt);
     if(d>1.5){const run=d>5,sp=run?3.4:1.5;act(e,run?'Run':'Walk');p.x+=dx/d*sp*dt;p.z+=dz/d*sp*dt}
-    else if(e.cool<=0&&level){e.mode='attack';e.t=0;e.struck=false;act(e,'SwordSlash',true)}
+    else if(e.cool<=0&&level){e.mode='attack';e.t=0;e.struck=false;act(e,A.Jab?['Jab','Hook','Round'][Math.floor(Math.random()*3)]:'SwordSlash',true)}
     else act(e,'Idle')}
    else act(e,'Idle')}
   if(e.mode!=='dead'){for(const o of foes)if(o!==e&&o.mode!=='dead'){const ax=p.x-o.grp.position.x,az=p.z-o.grp.position.z,g=Math.hypot(ax,az);if(g<0.8&&g>0.001){p.x+=ax/g*(0.8-g);p.z+=az/g*(0.8-g)}}
    for(const b of boxes())boxPush(p,b,0.35)}
   e.mix.update(dt);copyPose(e)}}
-(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,200));await loadData('enemies.js');for(const h of[[8,14],[-12,10],[13,-11]])await mkFoe(h)}catch(e){console.warn(e);toast('Enemies did not load: '+e.message)}})();
+(async()=>{try{while(!ready)await new Promise(r=>setTimeout(r,200));await loadData('enemies.js');try{await loadMoves()}catch(e){console.warn(e);toast('New moves did not load: '+e.message)}for(const h of[[8,14],[-12,10],[13,-11]])await mkFoe(h)}catch(e){console.warn(e);toast('Enemies did not load: '+e.message)}})();
 const living=()=>foes.filter(e=>e.mode!=='dead');
+
+// Mixamo moves, converted onto the knight's skeleton. The enemies copy the knight, so they get them too.
+const HITS={};let combo=null,freeze=0;
+async function loadMoves(){await loadData('moves.js');
+ const k=await new Promise(async(ok,no)=>new THREE.GLTFLoader().parse(await gunz(B64),'',ok,no)),T={},Q=()=>new THREE.Quaternion();
+ k.scene.traverse(o=>{T[o.name]=o});k.scene.updateMatrixWorld(true);
+ const names=['pelvis',...MAP.map(m=>m[0]).filter(n=>T[n])],rest=names.map(n=>T[n].quaternion.clone());
+ const leg=(a,b,c)=>at(a).distanceTo(at(b))+at(b).distanceTo(at(c));
+ const tb=basis(T.pelvis,T.spine_01,T.thigh_l,T.thigh_r),tq=T.pelvis.getWorldQuaternion(Q()),tl=leg(T.thigh_l,T.calf_l,T.foot_l);
+ for(const name in window.MOVES){const o=new THREE.FBXLoader().parse(await gunz(window.MOVES[name]),''),S={};
+  o.traverse(b=>{const n=b.name.replace(/^mixamorig:?/,'');if(!S[n])S[n]=b});o.updateMatrixWorld(true);
+  const clip=o.animations[0],mix=new THREE.AnimationMixer(o);mix.clipAction(clip).play();
+  const size=tl/leg(S.LeftUpLeg,S.LeftLeg,S.LeftFoot),n=Math.max(2,Math.floor(clip.duration*30)),times=[],pos=[],rot=names.map(()=>[]),reach=[],root=[];let start;
+  for(let i=0;i<n;i++){mix.setTime(i/30);o.updateMatrixWorld(true);names.forEach((m,j)=>T[m].quaternion.copy(rest[j]));
+   const h=at(S.Hips);start=start||h.clone();root.push((h.z-start.z)*size);
+   T.pelvis.position.copy(T.pelvis.parent.worldToLocal(V().set(0,h.y*size,0)));
+   T.pelvis.quaternion.copy(T.pelvis.parent.getWorldQuaternion(Q()).invert().multiply(basis(S.Hips,S.Spine,S.LeftUpLeg,S.RightUpLeg).multiply(tb.clone().invert()).multiply(tq)));
+   for(const[a,b,c,d]of MAP)if(T[a]&&T[b]&&S[c]&&S[d]){k.scene.updateMatrixWorld(true);aim(T[a],T[b],at(S[d]).sub(at(S[c])).normalize(),1)}
+   times.push(i/30);pos.push(...T.pelvis.position.toArray());names.forEach((m,j)=>rot[j].push(...T[m].quaternion.toArray()));
+   reach.push(Math.max(...['LeftHand','RightHand','LeftFoot','RightFoot'].map(x=>(at(S[x]).z-h.z)*size)))}
+  // a strike lands where a hand or foot is furthest forward
+  const top=Math.max(...reach),hits=[];
+  for(let i=1;i<n-1;i++)if(reach[i]>top*0.72&&reach[i]>=reach[i-1]&&reach[i]>=reach[i+1]&&(!hits.length||i/30-hits[hits.length-1]>0.3))hits.push(i/30);
+  HITS[name]={t:hits.length?hits:[n/60],root};
+  const tr=names.map((m,j)=>new THREE.QuaternionKeyframeTrack(m+'.quaternion',times,rot[j]));tr.push(new THREE.VectorKeyframeTrack('pelvis.position',times,pos));
+  const a=mixer.clipAction(new THREE.AnimationClip(name,-1,tr));a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;A[name]=a}}
+function startMove(name){
+ let best=null,bd=4;for(const e of living()){const d=Math.hypot(e.grp.position.x-P.pos.x,e.grp.position.z-P.pos.z);if(d<bd){bd=d;best=e}}
+ if(best)P.yaw=Math.atan2(best.grp.position.x-P.pos.x,best.grp.position.z-P.pos.z);else aimYaw();
+ state='combo';loco=null;atkQueued=-9;P.vel.set(0,0,0);combo={name,id:++atkSeq,z:0,foe:best};play(name,0.08);A[name].setEffectiveTimeScale(1.5)}
+const oldAttack=fireAttack;
+fireAttack=t=>{if(!A.Jab)return oldAttack(t);atkType=t;startMove(t==='L'?'Jab':Math.hypot(P.vel.x,P.vel.z)>3.2?'Bike':'Round')};
+const oldWin=atkWin;
+atkWin=()=>{if(state!=='combo')return oldWin();const t=A[combo.name].time,i=HITS[combo.name].t.findIndex(h=>Math.abs(t-h)<0.08);
+ if(i<0)return null;const big=combo.name==='Round'||combo.name==='Bike'||(combo.name==='Knee'&&i===HITS.Knee.t.length-1);return{p:big?2:1,r:2,id:combo.id*100+i,big}};
+function comboStep(){
+ if(state!=='combo')return;const a=A[combo.name],h=HITS[combo.name],t=a.time,z=h.root[Math.min(h.root.length-1,Math.floor(t*30))];
+ const f=fwd(),gap=combo.foe?Math.hypot(combo.foe.grp.position.x-P.pos.x,combo.foe.grp.position.z-P.pos.z):9;
+ let step=z-combo.z;combo.z=z;if(t<h.t[0]&&gap>1.3&&gap<4)step+=0.08;if(step>0&&gap<0.9)step=0;
+ P.pos.addScaledVector(f,step);pushOut();player.position.copy(P.pos);player.rotation.y=P.yaw;
+ const next={Jab:'Hook',Hook:'Knee'}[combo.name];
+ if(next&&t>h.t[0]+0.12&&clock.elapsedTime-atkQueued<0.9)startMove(atkType==='H'?'Round':next);
+ else if(t>=Math.min(a.getClip().duration-0.05,h.t[h.t.length-1]+0.45)){state='free';loco=null;stanceT=3}}
 const before=update;update=function(dt){
+ if(freeze>0){freeze-=dt;dt=0}
  before(dt);
  if(cast){cast.t+=dt;if(state!=='free'&&state!=='fly')cast=null;else{if(!cast.done&&cast.t>0.28){cast.done=true;release()}if(state==='free')pose();if(cast.t>0.7||state==='fall')cast=null}}
- foeStep(dt);flyStep(dt);
+ comboStep();foeStep(dt);flyStep(dt);
  for(let i=balls.length-1;i>=0;i--){const b=balls[i],p=b.m.position;b.t+=dt;p.addScaledVector(b.f,16*dt);b.m.rotation.x+=dt*14;light.position.copy(p);light.intensity=3;
   b.m.children.forEach((q,k)=>{q.material.rotation+=dt*(k%2?9:-7);q.scale.setScalar([1.7,1.3,0.95][k]*(0.85+Math.random()*0.3))});
   many(3,()=>bit(p,flame,0.55,1.2,0.3,-2,-0.4));if(Math.random()<0.7)bit(p,hot,0.08,5,0.5,8);if(Math.random()<0.5)bit(p,smoke,0.4,0.8,0.9,-1,1.5);
