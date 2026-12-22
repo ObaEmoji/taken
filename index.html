@@ -999,6 +999,8 @@ const base=update;update=function(dt){
  if(mounted&&state==='free'){P.pos.x+=P.vel.x*dt*0.8;P.pos.z+=P.vel.z*dt*0.8}
  base(dt);for(const a of beasts)step(a,dt);
  if(mounted)riderPose();
+ const c=$('map').getContext('2d'),DOT={Deer:'#b5651d',Cow:'#ff8ac2',Bull:'#e53935',Wolf:'#a855f7',Horse:'#3b82f6',Donkey:'#22d3ee'};
+ for(const b of beasts){if(b.hp<=0)continue;c.fillStyle=DOT[b.type];c.beginPath();c.arc(130+b.grp.position.x*2.2,130+b.grp.position.z*2.2,6,0,6.283);c.fill()}
  const near=a=>a&&Math.hypot(a.grp.position.x-P.pos.x,a.grp.position.z-P.pos.z)<2.2;
  rideB.style.display=mounted||near(horse)?'block':'none';rideB.textContent=mounted?'Get down':'Ride horse';
  loadB.style.display=!mounted&&near(donkey)&&(kit.wood||load)?'block':'none';loadB.textContent=kit.wood?'Load wood':'Unload wood ('+load+')'};
