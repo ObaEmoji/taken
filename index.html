@@ -954,5 +954,56 @@ renderer.render=(sc,cam)=>{try{step()}catch(e){console.warn('fx',e)}R(sc,cam);wh
 })().catch(e=>{console.warn(e);toast('New moves failed to load')});
 </script>
 <script>const moveAll=update;update=function(dt){moveAll(dt);solidStep()};</script>
+<script>
+// Animals: hunting, a horse to ride, a donkey to carry firewood
+(()=>{
+const beasts=[];let horse,donkey,mounted=false,load=0;
+const KIND={Deer:{h:1.8,hp:2,walk:1.2,run:5},Cow:{h:1.7,hp:3,walk:0.8,run:3},Bull:{h:1.8,hp:4,walk:0.8,run:4},Wolf:{h:1.1,hp:3,walk:1.4,run:3.8},Horse:{h:2.2,walk:1.4,run:5},Donkey:{h:1.7,walk:1.3,run:3.5}};
+const SPAWN=[['Deer',20,-4],['Deer',23,-9],['Deer',-22,-3],['Cow',-20,18],['Bull',21,21],['Wolf',-24,-22],['Horse',4,-4],['Donkey',-4,4]];
+const bar=document.createElement('div');bar.style.cssText='position:fixed;left:50%;bottom:110px;transform:translateX(-50%);display:flex;gap:8px;z-index:9';document.body.appendChild(bar);
+const button=fn=>{const b=document.createElement('button');b.style.cssText='display:none;padding:10px 16px;border:0;border-radius:20px;background:#000a;color:#fff;font:600 15px sans-serif';b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();fn()});bar.appendChild(b);return b};
+const rideB=button(()=>{mounted=!mounted;if(!mounted){P.pos.x+=Math.cos(P.yaw)*1.2;P.pos.z-=Math.sin(P.yaw)*1.2}});
+const loadB=button(()=>{if(kit.wood){load+=kit.wood;kit.wood=0;holding=false}else{const n=Math.min(load,20-carried());kit.wood+=n;load-=n}showKit();
+ donkey.logs.forEach((m,i)=>m.visible=i<Math.ceil(load/3))});
+function play(a,name){if(a.cn===name)return;const next=a.acts[name];if(!next)return;next.reset();const once=name==='Death';next.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity);next.clampWhenFinished=once;next.play();if(a.cur)a.cur.crossFadeTo(next,0.25,false);a.cur=next;a.cn=name}
+function move(a,yaw,speed,dt){const p=a.grp.position;a.grp.rotation.y=yaw;p.x+=Math.sin(yaw)*speed*dt;p.z+=Math.cos(yaw)*speed*dt;
+ if(Math.hypot(p.x,p.z)>28)a.dir=Math.atan2(-p.x,-p.z);for(const b of boxes())boxPush(p,b,0.6);for(const o of obst)if(o.r<1.3){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz);if(d<o.r&&d>0.001){p.x=o.x+dx/d*o.r;p.z=o.z+dz/d*o.r}}}
+async function spawn([type,x,z]){
+ const k=KIND[type],buf=await gunz(ANIMALS[type]),g=await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'',ok,no));
+ g.scene.updateMatrixWorld(true);let lo=1e9,hi=-1e9;const v=new THREE.Vector3();g.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;o.castShadow=true}if(o.isBone){o.getWorldPosition(v);lo=Math.min(lo,v.y);hi=Math.max(hi,v.y)}});
+ const s=k.h/(hi-lo||4);g.scene.scale.multiplyScalar(s);g.scene.position.y=-lo*s;
+ const grp=new THREE.Group();grp.add(g.scene);grp.position.set(x,0,z);scene.add(grp);
+ const a={type,k,grp,mx:new THREE.AnimationMixer(g.scene),acts:{},cn:'',hp:k.hp,t:0,dir:Math.random()*6.28,hitId:-1,cool:0,fear:0,home:[x,z]};
+ for(const c of g.animations)a.acts[c.name.split('|').pop()]=a.mx.clipAction(c);play(a,'Idle');beasts.push(a);
+ if(type==='Horse')horse=a;if(type==='Donkey'){donkey=a;a.logs=[...Array(6)].map((_,i)=>{const m=carryProp('log');m.rotation.set(Math.PI/2,0,0);m.position.set(i%2?0.34:-0.34,0.95+Math.floor(i/2)*0.2,-0.1);m.visible=false;grp.add(m);return m})}}
+function step(a,dt){
+ a.mx.update(dt);const p=a.grp.position,dx=P.pos.x-p.x,dz=P.pos.z-p.z,d=Math.hypot(dx,dz),to=Math.atan2(dx,dz),k=a.k;a.t-=dt;a.cool-=dt;a.fear-=dt;
+ if(a===horse){if(mounted){p.set(P.pos.x,0,P.pos.z);a.grp.rotation.y=P.yaw;const v=Math.hypot(P.vel.x,P.vel.z);play(a,v>2.5?'Gallop':v>0.2?'Walk':'Idle')}else play(a,'Idle');return}
+ if(a===donkey){const go=d>3&&!mounted||d>5;if(go){const v=d>7?k.run:k.walk*1.3;nav(a,P.pos.x,P.pos.z,v*dt);play(a,v>2?'Gallop':'Walk')}else play(a,'Idle');return}
+ if(a.hp<=0){if(d<1.6&&P.hp<100&&!a.eaten){a.eaten=true;setHP(Math.min(100,P.hp+30));toast('You ate the meat  +30')}
+  if(a.t<0){a.hp=k.hp;a.eaten=false;p.set(a.home[0],0,a.home[1]);play(a,'Idle')}return}
+ const w=atkWin();
+ if(w&&a.hitId!==w.id&&d<w.r+0.7&&Math.cos(to-P.yaw+Math.PI)>0.3){a.hitId=w.id;a.hp-=w.p;a.fear=8;if(a.hp<=0){play(a,'Death');a.t=40;toast(a.type+' down');return}}
+ const hunter=(a.type==='Wolf'&&d<9&&state!=='dead')||(a.type==='Bull'&&a.fear>0&&state!=='dead');
+ if(hunter){if(d>1.4){move(a,to,k.run,dt);play(a,'Gallop')}else{a.grp.rotation.y=to;if(a.cool<0){a.cool=2;a.cn='';play(a,a.type==='Wolf'?'Attack':'Attack_Headbutt');takeHit()}else if(a.cool<1.2)play(a,'Idle')}return}
+ if(a.fear>0||(a.type==='Deer'&&d<4)){a.fear=Math.max(a.fear,1);move(a,Math.hypot(p.x,p.z)>27?a.dir:to+Math.PI,k.run,dt);play(a,'Gallop');return}
+ if(a.t<0){a.t=3+Math.random()*5;a.mode=Math.floor(Math.random()*3);a.dir=Math.random()*6.28}
+ if(a.mode===0){move(a,a.dir,k.walk,dt);play(a,'Walk')}else play(a,a.mode===1?'Eating':'Idle')}
+function riderPose(){
+ player.position.set(P.pos.x,P.pos.y+0.55,P.pos.z);player.updateMatrixWorld(true);
+ const y=P.yaw,f=new THREE.Vector3(Math.sin(y),0,Math.cos(y)),l=new THREE.Vector3(f.z,0,-f.x),bn=x=>player.getObjectByName('mixamorig'+x);
+ for(const[S,s]of[['Left',1],['Right',-1]]){const d=(fw,up,side)=>f.clone().multiplyScalar(fw).addScaledVector(l,side*s).setY(up);
+  if(bn(S+'UpLeg')){aim(bn(S+'UpLeg'),bn(S+'Leg'),d(0.55,-0.5,0.65),1);aim(bn(S+'Leg'),bn(S+'Foot'),d(-0.15,-1,0.05),1)}}}
+const base=update;update=function(dt){
+ if(mounted&&(state==='dead'||state==='climb'))mounted=false;
+ if(mounted&&state==='free'){P.pos.x+=P.vel.x*dt*0.8;P.pos.z+=P.vel.z*dt*0.8}
+ base(dt);for(const a of beasts)step(a,dt);
+ if(mounted)riderPose();
+ const near=a=>a&&Math.hypot(a.grp.position.x-P.pos.x,a.grp.position.z-P.pos.z)<2.2;
+ rideB.style.display=mounted||near(horse)?'block':'none';rideB.textContent=mounted?'Get down':'Ride horse';
+ loadB.style.display=!mounted&&near(donkey)&&(kit.wood||load)?'block':'none';loadB.textContent=kit.wood?'Load wood':'Unload wood ('+load+')'};
+(async()=>{while(!ready)await new Promise(r=>setTimeout(r,200));try{await loadData('animals.js');for(const s of SPAWN)await spawn(s)}catch(e){console.warn(e);toast('Animals did not load: '+e.message)}})();
+})();
+</script>
 </body>
 </html>
