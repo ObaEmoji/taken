@@ -930,11 +930,7 @@ update=function(dt){
   const inside=site&&Math.abs(P.pos.x-site.x)<2&&Math.abs(P.pos.z-site.z)<2;
   wallM.opacity=endM.opacity=floorM.opacity=1;wallM.opacity=endM.opacity=inside?0.35:1;roofM.opacity=inside?0.12:1}
 })();
-(function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05);if(ready)update(dt);renderer.render(scene,cam)})();
-}catch(e){fail('This game needs WebGL, which was not available. '+e.message)}
-</script>
-<script>
-(async()=>{await loadData('npcs.js');const DATA=window.GAIT;
+;(async()=>{await loadData('npcs.js');const DATA=window.GAIT;
 const F={gut:'Standing_React_Large_Gut',side:'Standing_React_Large_From_Right',kickA:'Standing_Melee_Attack_Kick_Ver__1',kickB:'Standing_Melee_Attack_Kick_Ver__1__1_'};
 const S={},Q=()=>new THREE.Quaternion(),V=()=>new THREE.Vector3(),nm=s=>s.replace(/^mixamorig\d*:?/,'');
 for(const k in F){const o=new THREE.FBXLoader().parse(await gunz(DATA[k]),''),c=o.animations[0],b={},rest={};o.updateMatrixWorld(true);
@@ -962,10 +958,8 @@ function step(){const t=clock.elapsedTime,dt=Math.min(0.05,t-last);last=t;
 const R=renderer.render.bind(renderer);
 renderer.render=(sc,cam)=>{try{step()}catch(e){console.warn('fx',e)}R(sc,cam);while(saved.length){const [o,q,p]=saved.pop();o.quaternion.copy(q);o.position.copy(p)}};
 })().catch(e=>{console.warn(e);toast('New moves failed to load')});
-</script>
-<script>const moveAll=update;update=function(dt){moveAll(dt);solidStep()};</script>
-<script>
-// Animals: hunting, a horse to ride, a donkey to carry firewood
+;const moveAll=update;update=function(dt){moveAll(dt);solidStep()};
+;// Animals: hunting, a horse to ride, a donkey to carry firewood
 (()=>{
 const beasts=[];let horse,donkey,mounted=false,load=0;
 const KIND={Deer:{h:1.8,hp:2,walk:1.2,run:5},Cow:{h:1.7,hp:3,walk:0.8,run:3},Bull:{h:1.8,hp:4,walk:0.8,run:4},Wolf:{h:1.1,hp:3,walk:1.4,run:3.8},Horse:{h:2.2,walk:1.4,run:5},Donkey:{h:1.7,walk:1.3,run:3.5}};
@@ -1016,6 +1010,8 @@ const base=update;update=function(dt){
  loadB.style.display=!mounted&&near(donkey)&&(kit.wood||load)?'block':'none';loadB.textContent=kit.wood?'Load wood':'Unload wood ('+load+')'};
 (async()=>{while(!ready)await new Promise(r=>setTimeout(r,200));try{await loadData('animals.js');for(const s of SPAWN)await spawn(s)}catch(e){console.warn(e);toast('Animals did not load: '+e.message)}})();
 })();
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(clock.getDelta(),0.05);if(ready)update(dt);renderer.render(scene,cam)})();
+}catch(e){fail('This game needs WebGL, which was not available. '+e.message)}
 </script>
 </body>
 </html>
