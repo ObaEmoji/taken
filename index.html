@@ -1242,10 +1242,31 @@ function stormAxe(){const g=new THREE.Group(),add=(geo,m,x,y)=>{const n=new THRE
  const blade=new THREE.ExtrudeGeometry(sh,{depth:0.04,bevelEnabled:false});blade.translate(0,0,-0.02);
  add(blade,steel,0,0.72);add(blade,steel,0,0.72).rotation.y=Math.PI;
  add(new THREE.OctahedronGeometry(0.09),glow,0,0.72);add(new THREE.ConeGeometry(0.04,0.18,6),glow,0,0.91);add(new THREE.SphereGeometry(0.05,8,6),glow,0,-0.22);return g}
-function thunder(p){const g=new THREE.Group();let a=V().set(p.x+1,9,p.z-1);
- for(let i=1;i<=8;i++){const b=V().set(p.x+(8-i)/8+(i<8?Math.random()-0.5:0),9-i*9/8,p.z-(8-i)/8+(i<8?Math.random()-0.5:0)),v=b.clone().sub(a);
-  const m=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.08,v.length(),5),volt);m.position.copy(a).addScaledVector(v,0.5);m.quaternion.setFromUnitVectors(UP,v.normalize());g.add(m);a=b}
- scene.add(g);bolts.push({g,t:0.25});many(20,()=>bit(V().set(p.x,0.4,p.z),hot,0.12,9,0.35,8));shake=0.5;light.position.set(p.x,2,p.z);light.intensity=9}
+const core=new THREE.MeshBasicMaterial({color:0xffffff}),halo=new THREE.MeshBasicMaterial({color:0x6a7cff,transparent:true,opacity:0.45,depthWrite:false});
+function arc(g,a,b,r,jag){ // a jagged path, refined by splitting each segment at a shifted midpoint
+ let pts=[a,b];for(let k=0;k<5;k++,jag*=0.55){const n=[pts[0]];for(let i=1;i<pts.length;i++){const m=pts[i-1].clone().lerp(pts[i],0.5);m.x+=(Math.random()-0.5)*jag;m.z+=(Math.random()-0.5)*jag;m.y+=(Math.random()-0.5)*jag*0.4;n.push(m,pts[i])}pts=n}
+ for(let i=1;i<pts.length;i++){const v=pts[i].clone().sub(pts[i-1]),len=v.length(),w=r*(1.3-i/pts.length*0.6);v.normalize();
+  for(const[mat,k]of[[core,1],[halo,3.5]]){const m=new THREE.Mesh(new THREE.CylinderGeometry(w*k,w*k,len,5,1,true),mat);m.position.copy(pts[i-1]).addScaledVector(v,len/2);m.quaternion.setFromUnitVectors(UP,v);g.add(m)}}
+ return pts}
+function dropBolt(g){scene.remove(g);g.traverse(m=>{if(m.geometry)m.geometry.dispose()})}
+function strike(b){if(b.g)dropBolt(b.g);const p=b.p,g=new THREE.Group(),top=V().set(p.x+1.5,11,p.z-1.5);
+ const main=arc(g,top,V().set(p.x,0.05,p.z),0.035,2.4);
+ for(let i=0;i<4;i++){const from=main[4+Math.floor(Math.random()*22)];arc(g,from,from.clone().add(V().set((Math.random()-0.5)*4,-1-Math.random()*2,(Math.random()-0.5)*4)),0.012,1)}
+ for(let i=0;i<5;i++){const t=Math.random()*6.3,r=1+Math.random();arc(g,V().set(p.x,0.06,p.z),V().set(p.x+Math.cos(t)*r,0.06,p.z+Math.sin(t)*r),0.01,0.5)}
+ scene.add(g);b.g=g;light.position.set(p.x,2,p.z);light.intensity=12}
+function thunder(p){const b={p:p.clone(),t:0.45,next:0.3};strike(b);bolts.push(b);
+ many(30,()=>bit(V().set(p.x,0.3,p.z),hot,0.1,11,0.4,9));many(6,()=>bit(V().set(p.x,0.3,p.z),smoke,0.6,2,1.1,-1,2));
+ if(P.pos.y<0.1)mark(p.x,p.z,2.2,false);shake=0.7}
+function gripAxe(e){e.grp.updateMatrixWorld(true);const hand=e.B.RightHand,f=n=>hand.getObjectByName(n+'_r'),names=['index','middle','ring','pinky'];
+ if(!f('index_01')||!f('middle_01')||!f('pinky_01'))return false;
+ if(!e.fingers){e.fingers=true;for(const n of[...names,'thumb'])for(const i of[1,2,3]){const o=f(n+'_0'+i);if(o)e.rest.push([o,o.quaternion.clone()])}}
+ const w=at(hand),d=at(f('middle_01')).sub(w).normalize(),k=at(f('index_01')).sub(at(f('pinky_01')));k.addScaledVector(d,-k.dot(d)).normalize();
+ const n=V().crossVectors(k,d).normalize(),grip=w.clone().lerp(at(f('middle_01')),0.85).addScaledVector(n,0.035);
+ // wrap each finger segment further round the handle
+ const curl=(a,b,dir)=>{if(a&&b){e.grp.updateMatrixWorld(true);aim(a,b,dir.normalize(),1)}};
+ for(const name of names)[1,2,3].forEach((i,j)=>{const t=[1.1,2.4,3.4][j];curl(f(name+'_0'+i),f(name+(i<3?'_0'+(i+1):'_04_leaf')),d.clone().multiplyScalar(Math.cos(t)).addScaledVector(n,Math.sin(t)))});
+ curl(f('thumb_02'),f('thumb_03'),n.clone().addScaledVector(d,0.5));curl(f('thumb_03'),f('thumb_04_leaf'),d.clone().addScaledVector(k,-0.6).addScaledVector(n,0.3));
+ e.axe.position.copy(grip);e.axe.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(d,k,V().crossVectors(d,k)));return true}
 async function mkEve(){await loadData('eve.js');
  const load=async d=>{const buf=await gunz(d);return new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'',ok,no))};
  const src=await load(B64),g=await load(window.EVE),model=g.scene,T={},S={};
@@ -1258,7 +1279,7 @@ async function mkEve(){await loadData('eve.js');
   hipB:basis(B.Hips,B.Spine,B.LeftUpLeg,B.RightUpLeg),hipY:at(B.Hips).y,srcY:at(S.pelvis).y};
  mix.stopAllAction();act(e,'Idle');e.grp.position.set(-3,0,6);e.grp.rotation.y=Math.PI;e.grp.add(model);scene.add(e.grp,e.axe);eve=e}
 function eveStep(dt){
- for(let i=bolts.length-1;i>=0;i--){const b=bolts[i];b.t-=dt;if(b.t<=0){scene.remove(b.g);bolts.splice(i,1)}}
+ for(let i=bolts.length-1;i>=0;i--){const b=bolts[i];b.t-=dt;b.next-=dt;if(b.t<=0){dropBolt(b.g);bolts.splice(i,1)}else{if(b.next<=0){strike(b);b.next=9}b.g.visible=b.t>0.3||b.t<0.22}}
  const e=eve;if(!e)return;swap.style.display='block';if(asEve){mirrorKnight();holdAxe(e);return}const p=e.grp.position;e.t+=dt;e.cool-=dt;e.zap-=dt;
  const gap=Math.hypot(P.pos.x-p.x,P.pos.z-p.z);
  if(!e.joined){if(gap<2.2){e.joined=true;toast('Eve joined your team')}}
@@ -1291,7 +1312,7 @@ function mirrorKnight(){
  const S={};player.traverse(o=>{if(!S[o.name])S[o.name]=o});
  eve.grp.position.copy(P.pos);eve.grp.rotation.y=P.yaw;copyPose({...eve,S,src:player});
  player.position.copy(pos);player.rotation.copy(rot);player.updateMatrixWorld(true)}
-function holdAxe(e){e.grp.updateMatrixWorld(true);const hand=at(e.B.RightHand),dir=hand.clone().sub(at(e.B.RightForeArm)).normalize();dir.y+=0.9;
+function holdAxe(e){if(gripAxe(e))return;e.grp.updateMatrixWorld(true);const hand=at(e.B.RightHand),dir=hand.clone().sub(at(e.B.RightForeArm)).normalize();dir.y+=0.9;
  e.axe.position.copy(hand);e.axe.quaternion.setFromUnitVectors(UP,dir.normalize())}
 // she needs the new moves first
 (async()=>{try{while(!A.mxEveCombo)await new Promise(r=>setTimeout(r,500));await mkEve();toast('Someone is waiting nearby')}catch(e){console.warn(e);toast('Eve did not load: '+e.message)}})();
