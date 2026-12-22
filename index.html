@@ -1002,7 +1002,7 @@ function step(a,dt){
  if(a.stun>0){a.stun-=dt;a.v=0;return}
  if(!a.moved)a.v=0;a.moved=false;
  const hunter=(a.type==='Wolf'&&d<9&&state!=='dead')||(a.type==='Bull'&&a.fear>0&&state!=='dead');
- if(hunter){if(d>1.4){move(a,to,k.run,dt);play(a,'Gallop')}else{a.grp.rotation.y=to;if(a.cool<0){a.cool=2;a.cn='';play(a,a.type==='Wolf'?'Attack':'Attack_Headbutt');takeHit()}else if(a.cool<1.2)play(a,'Idle')}return}
+ if(hunter){if(d>1.4){move(a,to,k.run,dt);play(a,'Gallop')}else{a.grp.rotation.y=to;if(P.pos.y>0.5){a.v=0;play(a,'Idle')}else if(a.cool<0){a.cool=2;a.cn='';play(a,a.type==='Wolf'?'Attack':'Attack_Headbutt');takeHit()}else if(a.cool<1.2)play(a,'Idle')}return}
  const fast=Math.hypot(P.vel.x,P.vel.z)>2.5,deer=a.type==='Deer';
  if(deer&&(d<3.5||(d<8&&fast))){for(const b of beasts)if(b.type==='Deer'&&b.grp.position.distanceTo(p)<12)b.fear=Math.max(b.fear,2.5)}
  if(a.fear>0){move(a,to+Math.PI+Math.sin(clock.elapsedTime*1.7+a.home[0])*0.5,k.run,dt);play(a,'Gallop');return}
