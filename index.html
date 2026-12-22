@@ -1236,12 +1236,38 @@ function comboStep(){
 // Eve: the first ally. Storm axe of our own design, and thunder.
 let eve=null;const bolts=[];
 const steel=new THREE.MeshLambertMaterial({color:0x2e3540}),glow=new THREE.MeshBasicMaterial({color:0x4aa8ff}),volt=new THREE.MeshBasicMaterial({color:0x5b6cff});
-function stormAxe(){const g=new THREE.Group(),add=(geo,m,x,y)=>{const n=new THREE.Mesh(geo,m);n.position.set(x,y,0);n.castShadow=true;g.add(n);return n};
- add(new THREE.CylinderGeometry(0.028,0.035,1,8),steel,0,0.3);
- const sh=new THREE.Shape();sh.moveTo(0.02,-0.07);sh.quadraticCurveTo(0.2,-0.1,0.3,-0.24);sh.quadraticCurveTo(0.43,0,0.3,0.24);sh.quadraticCurveTo(0.2,0.1,0.02,0.07);
- const blade=new THREE.ExtrudeGeometry(sh,{depth:0.04,bevelEnabled:false});blade.translate(0,0,-0.02);
- add(blade,steel,0,0.72);add(blade,steel,0,0.72).rotation.y=Math.PI;
- add(new THREE.OctahedronGeometry(0.09),glow,0,0.72);add(new THREE.ConeGeometry(0.04,0.18,6),glow,0,0.91);add(new THREE.SphereGeometry(0.05,8,6),glow,0,-0.22);return g}
+function grain(base,n){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,128,128);
+ for(let i=0;i<n;i++){const v=Math.random()<0.5?255:0;x.strokeStyle='rgba('+v+','+v+','+v+','+Math.random()*0.22+')';const px=Math.random()*128,py=Math.random()*128;x.beginPath();x.moveTo(px,py);x.lineTo(px+Math.random()*22-11,py+Math.random()*5);x.stroke()}
+ const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t}
+function stormAxe(){const g=new THREE.Group(),mat=(color,metalness,roughness,map)=>new THREE.MeshStandardMaterial({color,metalness,roughness,map});
+ const worn=grain('#9aa2ac',900),iron=mat(0x8b95a3,0.55,0.38,worn),edge=mat(0xe8eef5,0.6,0.18),dark=mat(0x3a4049,0.6,0.45,worn),leather=mat(0x6b4128,0,0.85,grain('#b08060',700));worn.repeat.set(2,2);
+ const add=(geo,m,y,x=0,z=0)=>{const n=new THREE.Mesh(geo,m);n.position.set(x,y,z);n.castShadow=true;g.add(n);return n};
+ add(new THREE.CylinderGeometry(0.024,0.028,1,12),dark,0.3);add(new THREE.CylinderGeometry(0.031,0.031,0.3,12),leather,0.02);
+ for(let i=0;i<9;i++)add(new THREE.TorusGeometry(0.031,0.006,6,14),leather,-0.12+i*0.035).rotation.x=Math.PI/2+0.25;
+ for(const y of[-0.16,0.19,0.58,0.86])add(new THREE.CylinderGeometry(0.042,0.042,0.035,12),iron,y);
+ const sh=new THREE.Shape();sh.moveTo(0.03,-0.08);sh.quadraticCurveTo(0.17,-0.09,0.27,-0.23);sh.quadraticCurveTo(0.41,0,0.27,0.23);sh.quadraticCurveTo(0.17,0.09,0.03,0.08);
+ const blade=new THREE.ExtrudeGeometry(sh,{depth:0.016,bevelEnabled:true,bevelThickness:0.014,bevelSize:0.012,bevelSegments:2,curveSegments:20});blade.translate(0,0,-0.008);
+ const rim=new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0.275,-0.235,0),new THREE.Vector3(0.425,0,0),new THREE.Vector3(0.275,0.235,0)),24,0.009,6);
+ for(const turn of[0,Math.PI]){add(blade,iron,0.72).rotation.y=turn;add(rim,edge,0.72).rotation.y=turn;
+  for(const z of[-0.024,0.024])for(let i=0;i<3;i++)add(new THREE.BoxGeometry(0.008,0.06,0.004),glow,0.72+(i-1)*0.02,(0.09+i*0.04)*(turn?-1:1),z).rotation.z=i%2?0.5:-0.5}
+ add(new THREE.BoxGeometry(0.09,0.2,0.07),dark,0.72);add(new THREE.OctahedronGeometry(0.038),glow,0.72,0,0.04);add(new THREE.ConeGeometry(0.03,0.16,8),edge,0.95);add(new THREE.ConeGeometry(0.035,0.07,8),iron,-0.21).rotation.x=Math.PI;return g}
+// raise the axe, call the lightning into it, then slam it down
+const storm=e=>{if(!e.cast)e.cast={t:clock.elapsedTime,step:0,next:0}};
+function crackle(a,b,r,jag){const g=new THREE.Group();arc(g,a,b,r,jag);scene.add(g);bolts.push({g,t:0.07,next:9})}
+const near3=(c,r)=>c.clone().add(V().set(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5).multiplyScalar(r*2));
+function stormPose(e){const c=e.cast;if(!c)return;const t=clock.elapsedTime-c.t,f=V().set(Math.sin(e.grp.rotation.y),0,Math.cos(e.grp.rotation.y)),up=t<0.85;
+ const arm=up?V().set(f.x*0.15,1,f.z*0.15):f.clone().setY(-0.8);
+ for(const[a,b]of[['RightArm','RightForeArm'],['RightForeArm','RightHand']]){e.grp.updateMatrixWorld(true);aim(e.B[a],e.B[b],arm.clone().normalize(),Math.min(1,t/0.25))}
+ e.grp.position.y=up?0:Math.max(0,Math.sin((t-0.85)*12))*0.15}
+function stormFx(e){const c=e.cast;if(!c)return;const t=clock.elapsedTime-c.t,h=e.B.RightHand,T=at(e.axe).add(V().set(0,0.85,0).applyQuaternion(e.axe.quaternion));
+ if(t>0.3&&c.step===0){c.step=1;shake=0.35;many(16,()=>bit(T,hot,0.08,6,0.3,4));crackle(V().set(T.x+1.5,11,T.z-1),T,0.045,2.4)}
+ if(t>0.3&&t<0.95&&t>c.next){c.next=t+0.06;const chest=e.grp.position.clone().setY(1.1);light.position.copy(T);light.intensity=8;
+  for(let i=0;i<3;i++){crackle(T,near3(T,0.7),0.008,0.3);crackle(near3(chest,0.6),near3(chest,0.6),0.006,0.25)}crackle(T,at(h),0.01,0.15)}
+ if(t>1&&c.step===1){c.step=2;const o=e.grp.position.clone().setY(0.1);thunder(o);
+  for(let i=0;i<12;i++){const a=i/12*6.283;crackle(o,V().set(o.x+Math.cos(a)*5,0.1,o.z+Math.sin(a)*5),0.02,1.1)}
+  for(const f of living())if(f.grp.position.distanceTo(e.grp.position)<5)hurt(f,5,true)}
+ if(t>1.35){e.cast=null;e.grp.position.y=0;if(asEve&&state==='cast'){state='free';loco=null}}
+ else if(asEve&&state!=='cast'){e.cast=null}}
 const core=new THREE.MeshBasicMaterial({color:0xffffff}),halo=new THREE.MeshBasicMaterial({color:0x6a7cff,transparent:true,opacity:0.45,depthWrite:false});
 function arc(g,a,b,r,jag){ // a jagged path, refined by splitting each segment at a shifted midpoint
  let pts=[a,b];for(let k=0;k<5;k++,jag*=0.55){const n=[pts[0]];for(let i=1;i<pts.length;i++){const m=pts[i-1].clone().lerp(pts[i],0.5);m.x+=(Math.random()-0.5)*jag;m.z+=(Math.random()-0.5)*jag;m.y+=(Math.random()-0.5)*jag*0.4;n.push(m,pts[i])}pts=n}
@@ -1286,8 +1312,8 @@ function eveStep(dt){
  else{let foe=null,best=10;for(const f of living()){const d=f.grp.position.distanceTo(p);if(d<best&&f.grp.position.distanceTo(P.pos)<12){best=d;foe=f}}
   const goal=foe?foe.grp.position:P.pos,dx=goal.x-p.x,dz=goal.z-p.z,d=Math.hypot(dx,dz)||0.01;
   if(gap>25)p.set(P.pos.x-1.5,0,P.pos.z-1.5);
-  if(foe&&e.zap<=0){thunder(foe.grp.position);hurt(foe,4,true);e.zap=6}
-  if(e.move){const h=HITS[e.move];if(e.hit<h.t.length&&e.t>=h.t[e.hit]){e.hit++;if(foe&&d<2.3)hurt(foe,1,e.hit===h.t.length)}
+  if(foe&&d<5&&e.zap<=0&&!e.move){storm(e);e.zap=8}
+  if(e.cast)act(e,'Idle');else if(e.move){const h=HITS[e.move];if(e.hit<h.t.length&&e.t>=h.t[e.hit]){e.hit++;if(foe&&d<2.3)hurt(foe,1,e.hit===h.t.length)}
    if(e.t>h.t[h.t.length-1]+0.5){e.move=null;e.cool=0.8}}
   else{e.grp.rotation.y+=angDiff(e.grp.rotation.y,Math.atan2(dx,dz))*Math.min(1,8*dt);
    if(d>(foe?1.5:2.8)){const run=d>5,sp=run?4:1.7;act(e,run?'Run':'Walk');p.x+=dx/d*sp*dt;p.z+=dz/d*sp*dt}
@@ -1304,16 +1330,19 @@ const swap=round('🔄','top:12px;right:16px;background:#2e3540'),zapBtn=round('
 const press=(b,fn)=>b.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();fn()});
 press(swap,()=>{if(!eve||state!=='free')return;asEve=!asEve;eve.joined=true;eve.move=null;player.visible=!asEve;zapBtn.style.display=asEve?'block':'none';
  if(!asEve)eve.grp.position.set(P.pos.x-1.5,0,P.pos.z);toast(asEve?'You are Eve':'You are the knight')});
-press(zapBtn,()=>{if(spent){toast('Chi is refilling');return}if(state!=='free'&&state!=='combo')return;
- let foe=null,best=14;for(const f of living()){const d=f.grp.position.distanceTo(P.pos);if(d<best){best=d;foe=f}}
- const f=fwd();thunder(foe?foe.grp.position:P.pos.clone().addScaledVector(f,4));if(foe)hurt(foe,4,true);useChi(25)});
+press(zapBtn,()=>{if(spent){toast('Chi is refilling');return}if(state!=='free'||P.pos.y>0.1||eve.cast)return;useChi(25);state='cast';loco=null;P.vel.set(0,0,0);play('Idle',0.1);storm(eve)});
 function mirrorKnight(){
  const pos=player.position.clone(),rot=player.rotation.clone();player.position.set(0,0,0);player.rotation.set(0,0,0);player.updateMatrixWorld(true);
  const S={};player.traverse(o=>{if(!S[o.name])S[o.name]=o});
  eve.grp.position.copy(P.pos);eve.grp.rotation.y=P.yaw;copyPose({...eve,S,src:player});
  player.position.copy(pos);player.rotation.copy(rot);player.updateMatrixWorld(true)}
-function holdAxe(e){if(gripAxe(e))return;e.grp.updateMatrixWorld(true);const hand=at(e.B.RightHand),dir=hand.clone().sub(at(e.B.RightForeArm)).normalize();dir.y+=0.9;
- e.axe.position.copy(hand);e.axe.quaternion.setFromUnitVectors(UP,dir.normalize())}
+function holdAxe(e){stormPose(e);
+ if(e.cast&&e.fingers){e.grp.updateMatrixWorld(true);const h=e.B.RightHand,k=at(h.getObjectByName('index_01_r')).sub(at(h.getObjectByName('pinky_01_r'))).normalize(),
+   want=clock.elapsedTime-e.cast.t<0.85?UP.clone():V().set(Math.sin(e.grp.rotation.y),-0.3,Math.cos(e.grp.rotation.y)).normalize(),
+   q=new THREE.Quaternion().setFromUnitVectors(k,want).multiply(h.getWorldQuaternion(new THREE.Quaternion()));
+  h.quaternion.copy(h.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q))}
+ if(gripAxe(e)){stormFx(e);return}e.grp.updateMatrixWorld(true);const hand=at(e.B.RightHand),dir=hand.clone().sub(at(e.B.RightForeArm)).normalize();dir.y+=0.9;
+ e.axe.position.copy(hand);e.axe.quaternion.setFromUnitVectors(UP,dir.normalize());stormFx(e)}
 // she needs the new moves first
 (async()=>{try{while(!A.mxEveCombo)await new Promise(r=>setTimeout(r,500));await mkEve();toast('Someone is waiting nearby')}catch(e){console.warn(e);toast('Eve did not load: '+e.message)}})();
 const before=update;update=function(dt){
