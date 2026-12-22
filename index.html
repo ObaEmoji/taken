@@ -574,6 +574,40 @@ async function mkNpc(d){const buf=GZ[d.c]||(GZ[d.c]=await gunz(NPCG[d.c]));
     head:g.scene.getObjectByName('mixamorigHead'),neck:g.scene.getObjectByName('mixamorigNeck')};
   if(!n.sit){n.ob={x:d.x,z:d.z,r:0.75};obst.push(n.ob)}
   NPCS.push(n);npcPick(n)}
+// Solid world: ledges and cabin walls, path finding, and no walking into each other
+const walls=[],houses=[];
+const boxes=()=>ledges.filter(L=>!L.tree).concat(walls);
+function boxPush(p,b,pad){const a=b.a||0,c=Math.cos(a),s=Math.sin(a),dx=p.x-b.x,dz=p.z-b.z;let x=dx*c-dz*s,z=dx*s+dz*c;const ex=b.hw+pad,ez=b.hd+pad;
+ if(Math.abs(x)>=ex||Math.abs(z)>=ez)return false;
+ if(ex-Math.abs(x)<ez-Math.abs(z))x=x<0?-ex:ex;else z=z<0?-ez:ez;p.x=b.x+x*c+z*s;p.z=b.z-x*s+z*c;return true}
+const NS=0.4,NW=200,cellX=i=>(i%NW)*NS-40,cellZ=i=>Math.floor(i/NW)*NS-40,cellAt=(x,z)=>Math.max(0,Math.min(NW-1,Math.round((z+40)/NS)))*NW+Math.max(0,Math.min(NW-1,Math.round((x+40)/NS)));
+function findPath(sx,sz,gx,gz){
+ const B=boxes(),people=new Set(NPCS.map(n=>n.ob)),O=obst.filter(o=>!people.has(o)),start=cellAt(sx,sz),goal=cellAt(gx,gz),cost=new Map([[start,0]]),from=new Map(),memo=new Map(),open=[[0,start]];
+ const bad=i=>{let v=memo.get(i);if(v===undefined){const q={x:cellX(i),z:cellZ(i)};v=B.some(b=>boxPush({x:q.x,z:q.z},b,0.25))||O.some(o=>Math.hypot(q.x-o.x,q.z-o.z)<o.r-0.1);memo.set(i,v)}return v};
+ const pop=()=>{const top=open[0],last=open.pop();if(open.length){let i=0;for(;;){let c=i*2+1;if(c>=open.length)break;if(c+1<open.length&&open[c+1][0]<open[c][0])c++;if(open[c][0]>=last[0])break;open[i]=open[c];i=c}open[i]=last}return top};
+ const push=e=>{let i=open.push(e)-1;while(i){const u=(i-1)>>1;if(open[u][0]<=e[0])break;open[i]=open[u];i=u}open[i]=e};
+ for(let n=0;open.length&&n<9000;n++){const i=pop()[1];if(i===goal){const path=[];for(let k=i;k!==start;k=from.get(k))path.unshift({x:cellX(k),z:cellZ(k)});path.push({x:gx,z:gz});return path}
+  for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){const x=i%NW+dx,z=Math.floor(i/NW)+dz;if(x<0||z<0||x>=NW||z>=NW)continue;const j=z*NW+x;
+   if(j!==goal&&(bad(j)||(dx&&dz&&(bad(i+dx)||bad(i+dz*NW)))))continue;const c=cost.get(i)+Math.hypot(dx,dz);
+   if(!(cost.get(j)<=c)){cost.set(j,c);from.set(j,i);push([c+Math.hypot(x-goal%NW,z-Math.floor(goal/NW)),j])}}}
+ return [{x:gx,z:gz}]}
+// walk n toward a point by a route around solid things; true on arrival
+function nav(n,x,z,v){const p=n.grp.position;if(Math.hypot(x-p.x,z-p.z)<0.15)return true;
+ let r=n.route;if(!r||Math.hypot(r.x-x,r.z-z)>1||!r.path.length)r=n.route={x,z,path:findPath(p.x,p.z,x,z)};
+ const q=r.path[0],dx=q.x-p.x,dz=q.z-p.z,d=Math.hypot(dx,dz);
+ if(d<0.2){r.path.shift();return false}
+ n.grp.rotation.y=Math.atan2(dx,dz);p.x+=dx/d*Math.min(v,d);p.z+=dz/d*Math.min(v,d);return false}
+function solidStep(){
+ const B=boxes(),folk=NPCS.filter(n=>n.grp.position.y<0.3&&!(n.duty&&['climb','watch','off','drop'].includes(n.duty.step)));
+ const all=folk.map(n=>({p:n.grp.position,n,still:n.sit||n.mode==='down'}));
+ if(state!=='climb'&&state!=='dead')all.push({p:P.pos,still:false});
+ for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){const a=all[i],b=all[j];if((a.still&&b.still)||Math.abs(a.p.y-b.p.y)>1)continue;
+  let dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,d=Math.hypot(dx,dz);if(d>=0.75)continue;if(d<0.001){dx=1;dz=0;d=1}
+  const k=(0.75-d)/d,wa=a.still?0:b.still?1:0.5;a.p.x-=dx*k*wa;a.p.z-=dz*k*wa;b.p.x+=dx*k*(1-wa);b.p.z+=dz*k*(1-wa)}
+ for(const e of all){if(e.still)continue;
+  if(e.p===P.pos){for(const b of B)if(b.a!==undefined||P.pos.y<LEDGE_H-0.1)boxPush(P.pos,b,b.a!==undefined?0.3:0.42)}
+  else{for(const b of B)boxPush(e.p,b,0.25);if(e.n.ob){e.n.ob.x=e.p.x;e.n.ob.z=e.p.z}}}
+ for(const h of houses){const q={x:P.pos.x,z:P.pos.z},inside=boxPush(q,h,0);for(const m of h.roof)m.visible=!inside}}
 // Cabin villagers: three cabins, two owners each, with daily work
 const JOBS=[];
 (()=>{
@@ -587,18 +621,20 @@ for(const k of[-0.65,0.65])add(well,bx,bark,k,1,0,0.1,2,0.1);add(well,bx,roof,0,
 [[15,11],[-16,12],[-8,-17]].forEach(([cx,cz],h)=>{
  const s=clear(cx,cz,4.5),a=Math.atan2(-s.x,-s.z),g=new THREE.Group();g.position.set(s.x,0,s.z);g.rotation.y=a;scene.add(g);
  const at=(x,z)=>({x:s.x+x*Math.cos(a)+z*Math.sin(a),z:s.z-x*Math.sin(a)+z*Math.cos(a)});
- for(let i=0;i<8;i++){const y=0.15+i*0.28;for(const k of[-1.5,1.5]){add(g,cy,bark,0,y,k,0.15,3.8,0.15).rotation.z=Math.PI/2;add(g,cy,bark,k*1.2,y,0,0.15,3.3,0.15).rotation.x=Math.PI/2}}
- add(g,bx,dark,0,0.85,1.66,0.9,1.7,0.08);
- for(const k of[-1,1])add(g,bx,roof,k*1,2.8,0,2.4,0.12,3.8).rotation.z=-k*0.5;
- for(let i=0;i<4;i++)for(const z of[-1.5,1.5])add(g,cy,bark,0,2.35+i*0.24,z,0.12,3-i*0.8,0.12).rotation.z=Math.PI/2;
- for(const x of[-1.5,-0.75,0,0.75,1.5])for(const z of[-1.3,0,1.3]){const p=at(x,z);obst.push({...p,r:0.7})}
+ const roofs=[],h2={...at(0,0),hw:1.8,hd:1.5,a,roof:roofs};houses.push(h2);
+ for(let i=0;i<8;i++){const y=0.15+i*0.28,log=(x,z,len)=>add(g,cy,bark,x,y,z,0.15,len,0.15).rotation.z=Math.PI/2;
+  log(0,-1.5,3.8);if(i<6){log(-1.3,1.5,1.2);log(1.3,1.5,1.2)}else log(0,1.5,3.8);
+  for(const k of[-1.8,1.8])add(g,cy,bark,k,y,0,0.15,3.3,0.15).rotation.x=Math.PI/2}
+ for(const k of[-1,1]){const m=add(g,bx,roof,k*1,2.8,0,2.4,0.12,3.8);m.rotation.z=-k*0.5;roofs.push(m)}
+ for(let i=0;i<4;i++)for(const z of[-1.5,1.5]){const m=add(g,cy,bark,0,2.35+i*0.24,z,0.12,3-i*0.8,0.12);m.rotation.z=Math.PI/2;roofs.push(m)}
+ for(const[x,z,hw,hd]of[[0,-1.5,1.9,0.15],[-1.8,0,0.15,1.65],[1.8,0,0.15,1.65],[-1.3,1.5,0.6,0.15],[1.3,1.5,0.6,0.15]])walls.push({...at(x,z),hw,hd,a});
  add(g,cy,bark,2.9,0.25,1,0.3,0.5,0.3);                       // chopping stump
  for(let i=0;i<5;i++)add(g,cy,bark,-2.5,0.12+(i>2?0.22:0),-0.3+(i%3)*0.26,0.12,0.9,0.12).rotation.z=Math.PI/2; // wood stack
  add(g,cy,bark,1.6,0.22,3.3,0.22,1.4,0.22).rotation.z=Math.PI/2;  // seat log
  add(g,bx,soil,-2.2,0.04,2.8,1.6,0.08,1.4);for(let i=0;i<6;i++)add(g,cy,green,-2.7+(i%3)*0.5,0.2,2.5+(i>2?0.6:0),0.09,0.25,0.09);
  const t=fruitTrees[h%fruitTrees.length].list[0].m.position,tl=Math.hypot(t.x,t.z)||1,
   spot=(p,f)=>({x:p.x,z:p.z,yaw:Math.atan2(f.x-p.x,f.z-p.z)}),
-  T={chop:spot(at(3.8,1),at(2.9,1)),stack:spot(at(-3.3,0),at(-2.5,0)),water:spot({x:w.x+1.3,z:w.z},w),home:spot(at(0,2.5),at(0,0)),
+  T={chop:spot(at(3.8,1),at(2.9,1)),stack:spot(at(-3.3,0),at(-2.5,0)),water:spot({x:w.x+1.3,z:w.z},w),home:spot(at(-0.6,-0.6),at(0,2)),home2:spot(at(0.6,-0.6),at(0,2)),
    fruit:spot({x:t.x-t.x/tl*1.1,z:t.z-t.z/tl*1.1},t),garden:spot(at(-2.2,3.9),at(-2.2,2.8)),sit:{...at(1.6,3.3),yaw:a}};
  const plans=[[['chop',9],['stack',3,'log'],['water',5],['home',3,'bucket'],['sit',12]],[['garden',10],['fruit',7],['home',3,'basket'],['water',5],['garden',6,'bucket'],['sit',9]]];
  plans.forEach((plan,k)=>{const c=(h*2+k)%4,p=T[plan[0][0]];NPCD.push({c,g:c?'B':'A',x:p.x,z:p.z,yaw:p.yaw,clips:['Idle'],job:{T,plan,h}})})});
@@ -613,15 +649,14 @@ function workStep(n,dt){
  if(w.off){w.off=false;w.go=true;w.t=0;n.sit=false;npcPlay(n,'Idle')}
  if(n.ob){const k=obst.indexOf(n.ob);if(k>=0)obst.splice(k,1);n.ob=null}
  const night=started&&tod>=DAY-DUSK;
- if(night!==!!w.night){w.night=night;w.go=true;w.t=0;drop();n.grp.visible=true;n.duty=null;n.sit=false;npcPlay(n,'Idle')}
- const [task,secs,carry]=night?['home',1e9]:J.plan[w.i],s=J.T[task],time=clock.elapsedTime+J.h*2+n.d.c;w.t+=dt;
+ if(night!==!!w.night){w.night=night;w.go=true;w.t=0;drop();n.sit=false;npcPlay(n,'Idle')}
+ const [task,secs,carry]=night?[n.d.c%2?'home2':'home',1e9]:J.plan[w.i],s=J.T[task],time=clock.elapsedTime+J.h*2+n.d.c;w.t+=dt;
  if(w.go){
   if(carry&&!w.prop){w.prop=carryProp(carry);n.grp.add(w.prop)}
   const dx=s.x-p.x,dz=s.z-p.z,d=Math.hypot(dx,dz),v=Math.min(d,1.5*dt);
-  if(d<0.15||w.t>30){p.set(s.x,0,s.z);w.go=false;w.t=0;n.grp.rotation.y=n.yaw=s.yaw;drop();
-   if(night){n.grp.visible=false;n.duty={}}else if(task==='sit'){n.sit=true;npcPlay(n,n.d.c%2?'SitTalk':'SitRub')}return true}
-  n.grp.rotation.y=n.yaw=Math.atan2(dx,dz);p.x+=dx/d*v;p.z+=dz/d*v;
-  for(const o of obst){const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz);if(od<o.r&&od>0.001){p.x=o.x+ox/od*o.r-oz/od*v*0.8;p.z=o.z+oz/od*o.r+ox/od*v*0.8}}
+  if(d<0.15||w.t>45){p.set(s.x,0,s.z);w.go=false;w.t=0;n.grp.rotation.y=n.yaw=s.yaw;drop();
+   if(!night&&task==='sit'){n.sit=true;npcPlay(n,n.d.c%2?'SitTalk':'SitRub')}return true}
+  nav(n,s.x,s.z,v);n.yaw=n.grp.rotation.y;
   npcPose(n,'walk',time);if(w.prop)workArms(n,'carry',time);return true}
  if(night)return true;
  if(task!=='sit')workArms(n,task,time);
@@ -730,11 +765,7 @@ function npcDuty(n,i,dt){
   n.sit=false;n.lw=0;npcPlay(n,'Idle');if(i===0)toast('The villagers run for the trees')}
  const D=n.duty,sp=D.sp,p=n.grp.position;D.t+=dt;
  const go=s=>{D.step=s;D.t=0},face=(x,z)=>{n.grp.rotation.y=Math.atan2(x-p.x,z-p.z)};
- const run=(x,z)=>{const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz),v=Math.min(d,4.2*dt);if(d<0.15)return true;face(x,z);p.x+=dx/d*v;p.z+=dz/d*v;
-  // slide around whatever is in the way
-  for(const o of obst){const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz);if(od<o.r&&od>0.001){p.x=o.x+ox/od*o.r-oz/od*v*0.8;p.z=o.z+oz/od*o.r+ox/od*v*0.8}}
-  for(const L of ledges){if(L.tree)continue;const ex=L.hw+0.4,ez=L.hd+0.4,lx=p.x-L.x,lz=p.z-L.z;if(Math.abs(lx)<ex&&Math.abs(lz)<ez){if(ex-Math.abs(lx)<ez-Math.abs(lz)){p.x=L.x+(lx<0?-ex:ex);p.z+=(z>p.z?v:-v)}else{p.z=L.z+(lz<0?-ez:ez);p.x+=(x>p.x?v:-v)}}}
-  return false};
+ const run=(x,z)=>nav(n,x,z,4.2*dt);
  let pose=null;
  const run2=(x,z)=>{const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz),v=Math.min(d,1.6*dt);if(d<0.08)return true;face(x,z);p.x+=dx/d*v;p.z+=dz/d*v;return false};
  if(D.step==='run'){pose='run';if(run(sp.ax,sp.az)||D.t>25){p.set(sp.ax,0,sp.az);D.k=0;npcStartClimb(D,p)}}
@@ -787,7 +818,7 @@ const world=(x,z)=>{const c=Math.cos(site.a),s=Math.sin(site.a);return {x:site.x
 
 function start(){
   const a=Math.round(P.yaw/(Math.PI/2))*(Math.PI/2),x=P.pos.x+Math.sin(a)*4,z=P.pos.z+Math.cos(a)*4;
-  const blocked=obst.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+2.8)||ledges.some(L=>Math.abs(x-L.x)<L.hw+2.8&&Math.abs(z-L.z)<L.hd+2.8)||fires.some(f=>Math.hypot(x-f.x,z-f.z)<3.5);
+  const blocked=obst.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+2.8)||ledges.some(L=>Math.abs(x-L.x)<L.hw+2.8&&Math.abs(z-L.z)<L.hd+2.8)||fires.some(f=>Math.hypot(x-f.x,z-f.z)<3.5)||houses.some(h=>Math.hypot(x-h.x,z-h.z)<5);
   if(blocked){toast('Not enough room here. Face an open spot');return false}
   site={x,z,a:a+Math.PI,g:new THREE.Group()};site.g.position.set(x,0,z);site.g.rotation.y=site.a;scene.add(site.g);
   for(const i of [-2,2])for(const k of [-2,2])box(wallM,i,0.25,k,0.14,0.5,0.14);
@@ -872,10 +903,7 @@ npcDuty=function(n,i,dt){
   let pose=null;
   if(n.wind>0){pose='hold';n.wind-=dt;if(n.wind<=0){if(d<2.1&&P.pos.y<0.6)takeHit();n.cd=1.8}}
   else if(d<1.5){if(n.cd<=0)n.wind=0.45}
-  else{pose='run';const v=Math.min(d-1.4,3.3*dt);p.x+=dx/d*v;p.z+=dz/d*v;
-    for(const o of obst){if(o===n.ob)continue;const ox=p.x-o.x,oz=p.z-o.z,od=Math.hypot(ox,oz);if(od<o.r&&od>0.001){p.x=o.x+ox/od*o.r-oz/od*v*0.8;p.z=o.z+oz/od*o.r+ox/od*v*0.8}}
-    for(const L of ledges){if(L.tree)continue;const ex=L.hw+0.4,ez=L.hd+0.4,lx=p.x-L.x,lz=p.z-L.z;
-      if(Math.abs(lx)<ex&&Math.abs(lz)<ez){if(ex-Math.abs(lx)<ez-Math.abs(lz))p.x=L.x+(lx<0?-ex:ex);else p.z=L.z+(lz<0?-ez:ez)}}}
+  else{pose='run';nav(n,P.pos.x,P.pos.z,Math.min(d-1.4,3.3*dt))}
   if(n.ob){n.ob.x=p.x;n.ob.z=p.z}
   if(pose)npcPose(n,pose,clock.elapsedTime+i);
   return true};
@@ -925,5 +953,6 @@ const R=renderer.render.bind(renderer);
 renderer.render=(sc,cam)=>{try{step()}catch(e){console.warn('fx',e)}R(sc,cam);while(saved.length){const [o,q,p]=saved.pop();o.quaternion.copy(q);o.position.copy(p)}};
 })().catch(e=>{console.warn(e);toast('New moves failed to load')});
 </script>
+<script>const moveAll=update;update=function(dt){moveAll(dt);solidStep()};</script>
 </body>
 </html>
