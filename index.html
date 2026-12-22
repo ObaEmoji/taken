@@ -1179,7 +1179,7 @@ function foeStep(dt){
     if(e.t>(HITS[e.name]?HITS[e.name].t[0]+0.6:1)){e.mode='chase';e.cool=1.4}}
    else if(live&&d<16){e.grp.rotation.y+=angDiff(e.grp.rotation.y,face)*Math.min(1,8*dt);
     if(d>1.5){const run=d>5,sp=run?3.4:1.5;act(e,run?'Run':'Walk');p.x+=dx/d*sp*dt;p.z+=dz/d*sp*dt}
-    else if(e.cool<=0&&level){e.mode='attack';e.t=0;e.struck=false;act(e,A.Jab?['Jab','Hook','Round'][Math.floor(Math.random()*3)]:'SwordSlash',true)}
+    else if(e.cool<=0&&level){e.mode='attack';e.t=0;e.struck=false;act(e,A.Jab?['Jab','Hook','Round'].filter(m=>A[m])[Math.floor(Math.random()*['Jab','Hook','Round'].filter(m=>A[m]).length)]:'SwordSlash',true)}
     else act(e,'Idle')}
    else act(e,'Idle')}
   if(e.mode!=='dead'){for(const o of foes)if(o!==e&&o.mode!=='dead'){const ax=p.x-o.grp.position.x,az=p.z-o.grp.position.z,g=Math.hypot(ax,az);if(g<0.8&&g>0.001){p.x+=ax/g*(0.8-g);p.z+=az/g*(0.8-g)}}
@@ -1196,7 +1196,7 @@ async function loadMoves(){await loadData('moves.js');
  const names=['pelvis',...MAP.map(m=>m[0]).filter(n=>T[n])],rest=names.map(n=>T[n].quaternion.clone());
  const leg=(a,b,c)=>at(a).distanceTo(at(b))+at(b).distanceTo(at(c));
  const tb=basis(T.pelvis,T.spine_01,T.thigh_l,T.thigh_r),tq=T.pelvis.getWorldQuaternion(Q()),tl=leg(T.thigh_l,T.calf_l,T.foot_l);
- for(const name in window.MOVES){const o=new THREE.FBXLoader().parse(await gunz(window.MOVES[name]),''),S={};
+ for(const name in window.MOVES){try{const o=new THREE.FBXLoader().parse(await gunz(window.MOVES[name]),''),S={};
   o.traverse(b=>{const n=b.name.replace(/^mixamorig:?/,'');if(!S[n])S[n]=b});o.updateMatrixWorld(true);
   const clip=o.animations[0],mix=new THREE.AnimationMixer(o);mix.clipAction(clip).play();
   const size=tl/leg(S.LeftUpLeg,S.LeftLeg,S.LeftFoot),n=Math.max(2,Math.floor(clip.duration*30)),times=[],pos=[],rot=names.map(()=>[]),reach=[],root=[];let start;
@@ -1212,13 +1212,13 @@ async function loadMoves(){await loadData('moves.js');
   for(let i=1;i<n-1;i++)if(reach[i]>top*0.72&&reach[i]>=reach[i-1]&&reach[i]>=reach[i+1]&&(!hits.length||i/30-hits[hits.length-1]>0.3))hits.push(i/30);
   HITS[name]={t:hits.length?hits:[n/60],root};
   const tr=names.map((m,j)=>new THREE.QuaternionKeyframeTrack(m+'.quaternion',times,rot[j]));tr.push(new THREE.VectorKeyframeTrack('pelvis.position',times,pos));
-  const a=mixer.clipAction(new THREE.AnimationClip(name,-1,tr));a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;A[name]=a}}
+  const a=mixer.clipAction(new THREE.AnimationClip(name,-1,tr));a.setLoop(THREE.LoopOnce,1);a.clampWhenFinished=true;A[name]=a}catch(e){console.warn(name,e);toast(name+' move did not load: '+e.message)}}}
 function startMove(name){
  let best=null,bd=4;for(const e of living()){const d=Math.hypot(e.grp.position.x-P.pos.x,e.grp.position.z-P.pos.z);if(d<bd){bd=d;best=e}}
  if(best)P.yaw=Math.atan2(best.grp.position.x-P.pos.x,best.grp.position.z-P.pos.z);else aimYaw();
  state='combo';loco=null;atkQueued=-9;P.vel.set(0,0,0);combo={name,id:++atkSeq,z:0,foe:best};play(name,0.08);A[name].setEffectiveTimeScale(1.5)}
 const oldAttack=fireAttack;
-fireAttack=t=>{if(!A.Jab)return oldAttack(t);atkType=t;startMove(t==='L'?'Jab':Math.hypot(P.vel.x,P.vel.z)>3.2?'Bike':'Round')};
+fireAttack=t=>{atkType=t;const m=t==='L'?'Jab':Math.hypot(P.vel.x,P.vel.z)>3.2?'Bike':'Round';if(!A[m])return oldAttack(t);startMove(m)};
 const oldWin=atkWin;
 atkWin=()=>{if(state!=='combo')return oldWin();const t=A[combo.name].time,i=HITS[combo.name].t.findIndex(h=>Math.abs(t-h)<0.08);
  if(i<0)return null;const big=combo.name==='Round'||combo.name==='Bike'||(combo.name==='Knee'&&i===HITS.Knee.t.length-1);return{p:big?2:1,r:2,id:combo.id*100+i,big}};
@@ -1228,7 +1228,7 @@ function comboStep(){
  let step=z-combo.z;combo.z=z;if(t<h.t[0]&&gap>1.3&&gap<4)step+=0.08;if(step>0&&gap<0.9)step=0;
  P.pos.addScaledVector(f,step);pushOut();player.position.copy(P.pos);player.rotation.y=P.yaw;
  const next={Jab:'Hook',Hook:'Knee'}[combo.name];
- if(next&&t>h.t[0]+0.12&&clock.elapsedTime-atkQueued<0.9)startMove(atkType==='H'?'Round':next);
+ if(A[atkType==='H'?'Round':next]&&next&&t>h.t[0]+0.12&&clock.elapsedTime-atkQueued<0.9)startMove(atkType==='H'?'Round':next);
  else if(t>=Math.min(a.getClip().duration-0.05,h.t[h.t.length-1]+0.45)){state='free';loco=null;stanceT=3}}
 const before=update;update=function(dt){
  if(freeze>0){freeze-=dt;dt=0}
