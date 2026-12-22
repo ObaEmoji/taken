@@ -83,6 +83,16 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
     <button id="go" disabled>Loading knight…</button></div></div>
 </div>
 <div id="msg"></div>
+<script>
+(()=>{const lines=[];let box;
+function show(t){lines.push(String(t).slice(0,220));if(!document.body)return;
+ if(!box){box=document.createElement('div');box.style.cssText='position:fixed;left:8px;right:8px;top:45%;z-index:99;background:#000d;color:#fff;font:12px monospace;padding:8px;white-space:pre-wrap;word-break:break-all';box.onclick=()=>box.style.display='none';document.body.appendChild(box)}
+ box.style.display='block';box.textContent='ERROR REPORT (tap to close)\n'+lines.slice(-6).join('\n')}
+addEventListener('error',e=>{const el=e.target;show(el&&el.src?'Could not download: '+el.src:e.message+' @ line '+e.lineno)},true);
+addEventListener('unhandledrejection',e=>show('Promise: '+(e.reason&&e.reason.message||e.reason)));
+const w=console.warn;console.warn=(...a)=>{w(...a);const x=a.find(v=>v&&v.message);if(x)show(x.message)};
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.7.4/umd/index.js"></script>
