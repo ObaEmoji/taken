@@ -62,6 +62,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 @media (orientation:landscape) and (max-height:520px){
  #hit,#die{right:auto;left:180px;top:12px}#die{left:262px}
  #hud{width:min(300px,40vw)}#slots button{width:44px;height:40px}}
+#hit,#die{display:none!important}
+.btn{opacity:.74}
 </style>
 </head>
 <body>
@@ -448,8 +450,64 @@ function angDiff(a,b){let d=b-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+
 // ---------- update ----------
 // day and night: seconds. Dusk is the last part of the 5 minute day.
 const DAY=300,DUSK=90,NIGHT=120,DAWN=20;let tod=0,day=1,started=false,isNight=false;
-const col=c=>new THREE.Color(c),SKY=[col(0xffffff),col(0xf2a66a),col(0x0b1024)],GND=[col(0xffffff),col(0xe8b189),col(0x18203a)],SUN=[col(0xffffff),col(0xff9a4a),col(0x7f98d8)];
+const col=c=>new THREE.Color(c),SKY=[col(0xdbe6f6),col(0xf2a66a),col(0x0b1024)],GND=[col(0xe6e8ee),col(0xe8b189),col(0x18203a)],SUN=[col(0xffffff),col(0xff9a4a),col(0x7f98d8)];
 const blend=(out,c,n)=>n<0.5?out.copy(c[0]).lerp(c[1],n*2):out.copy(c[1]).lerp(c[2],n*2-1);
+// ---------- scenery: ground, grass, rocks, sky, cabin lights, shore ----------
+let deco=null;const SHORE=74;
+function decorate(){
+ const R=rng(99),mat=(c,o)=>new THREE.MeshLambertMaterial(Object.assign({color:c},o));
+ const paint=(base,dots,rep,lines)=>{const q=document.createElement('canvas');q.width=q.height=256;const g=q.getContext('2d');g.fillStyle=base;g.fillRect(0,0,256,256);
+  for(let i=0;i<dots;i++){const v=150+R()*90|0;g.fillStyle=`rgba(${v},${v},${v+8},${lines?.5:.28})`;g.beginPath();g.arc(R()*256,R()*256,R()*3+.5,0,7);g.fill()}
+  if(lines){g.strokeStyle='rgba(70,72,85,.5)';g.lineWidth=3;for(let r=0;r<4;r++){g.strokeRect(0,r*64,256,64);for(let x=(r%2)*43;x<256;x+=86){g.beginPath();g.moveTo(x,r*64);g.lineTo(x,r*64+64);g.stroke()}}}
+  const t=new THREE.CanvasTexture(q);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep,rep);t.anisotropy=4;t.encoding=THREE.sRGBEncoding;return t};
+ gp.material.map=paint('#eef0f3',1500,90);gp.material.needsUpdate=true;grid.visible=false;
+ // climbable ledges become stone blocks, loose landmarks become rough rock (same shapes, same collision)
+ const brick=paint('#d5d7de',900,1,true),stone=mat(0xffffff,{map:brick});
+ scene.traverse(o=>{if(o.isMesh&&o.geometry.type==='BoxGeometry'&&ledges.some(L=>o.position.x===L.x&&o.position.z===L.z))o.material=stone});
+ wm.color.set(0xc9ccd6);wm.flatShading=true;wm.map=paint('#e4e6ec',700,2);wm.needsUpdate=true;
+ const free=(x,z)=>x<SHORE-1&&!ledges.some(L=>Math.abs(x-L.x)<L.hw+.4&&Math.abs(z-L.z)<L.hd+.4)&&!houses.some(h=>Math.hypot(x-h.x,z-h.z)<2.8);
+ const d=new THREE.Object3D(),scatter=(geo,m,n,each)=>{const I=new THREE.InstancedMesh(geo,m,n);let k=0;while(k<n){const a=R()*6.283,r=3+Math.sqrt(R())*68,x=Math.cos(a)*r,z=Math.sin(a)*r;if(!free(x,z))continue;each(x,z);d.updateMatrix();I.setMatrixAt(k++,d.matrix)}I.frustumCulled=false;scene.add(I)};
+ const blade=new THREE.ConeGeometry(.04,.36,3);blade.translate(0,.18,0);
+ let cx=0,cz=0,j=0;scatter(blade,mat(0x86a88e),9000,(x,z)=>{if(j++%4===0){cx=x;cz=z}d.position.set(cx+R()*.25,0,cz+R()*.25);d.rotation.set(R()*.7-.35,R()*6,R()*.7-.35);d.scale.setScalar(.6+R()*.9)});
+ scatter(new THREE.DodecahedronGeometry(.09,0),mat(0xbfc3cc,{flatShading:true}),700,(x,z)=>{d.position.set(x,.03,z);d.rotation.set(R()*3,R()*3,0);d.scale.set(.4+R()*1.4,.4+R(),.4+R()*1.4)});
+ // cabin windows and door lanterns
+ const glow=new THREE.MeshBasicMaterial({color:0xffc46a}),dark=mat(0x3a2a20),bg=new THREE.BoxGeometry(1,1,1);
+ for(const h of houses){const g=new THREE.Group();g.position.set(h.x,0,h.z);g.rotation.y=h.a;scene.add(g);
+  const add=(m,x,y,z,w,t,l)=>{const q=new THREE.Mesh(bg,m);q.position.set(x,y,z);q.scale.set(w,t,l);g.add(q)};
+  for(const x of[-1.25,1.25]){add(glow,x,1.2,1.66,.55,.55,.04);add(dark,x,1.2,1.69,.06,.6,.03);add(dark,x,1.2,1.69,.6,.06,.03)}
+  add(dark,1,.7,2.5,.1,1.4,.1);add(glow,1,1.5,2.5,.2,.24,.2)}
+ // shore, sea and dock at the edge of the map
+ const water=mat(0x3f7fae,{transparent:true,opacity:.93,emissive:0x0a1e33}),flat=(w,l,m,x,y)=>{const q=new THREE.Mesh(new THREE.PlaneGeometry(w,l),m);q.rotation.x=-Math.PI/2;q.position.set(x,y,0);scene.add(q);return q};
+ flat(170,500,water,SHORE+86,.02);flat(2.5,500,mat(0xd9cdb4),SHORE,.015);
+ const foam=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.5}),waves=[];
+ for(let i=0;i<70;i++){const q=flat(.6+R()*2.5,.09,foam,SHORE+1.5+R()*30,.05);q.position.z=R()*160-80;waves.push([q,q.position.x,R()*6])}
+ const plank=mat(0x8a5a36),put=(x,y,z,w,t,l,m=plank)=>{const q=new THREE.Mesh(bg,m);q.position.set(x,y,z);q.scale.set(w,t,l);q.castShadow=true;scene.add(q)};
+ for(let i=0;i<14;i++)put(SHORE-.5+i*.62,.09,0,.56,.1,2.2);for(let i=0;i<14;i+=3)for(const z of[-1.15,1.15])put(SHORE+i*.62,.25,z,.18,.9,.18);
+ put(SHORE+6,.25,2.6,3.4,.45,1.4);put(SHORE+6,.52,2.6,2.8,.12,.9,dark);
+ // sky that travels with the camera: stars, moon, black hole, far mountains
+ const sky=new THREE.Group();scene.add(sky);
+ const sm=(c,o)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,fog:false,depthWrite:false,side:THREE.DoubleSide});
+ const place=(geo,m,az,el,r=170)=>{const q=new THREE.Mesh(geo,m);q.position.set(Math.sin(az)*r,el,Math.cos(az)*r);q.lookAt(0,0,0);sky.add(q);return q};
+ const pts=[];for(let i=0;i<700;i++){const a=R()*6.283;pts.push(Math.sin(a)*180,8+R()*90,Math.cos(a)*180)}
+ const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+ const stars=new THREE.PointsMaterial({color:0xffffff,size:1.6,sizeAttenuation:false,transparent:true,fog:false});sky.add(new THREE.Points(sg,stars));
+ const moon=sm(0xe7edff,0),halo=sm(0x8fa6e6,0),rings=[],ring=sm(0xd9669a,.4),core=sm(0x05040a,.9);
+ for(const az of[2.6]){place(new THREE.CircleGeometry(9,40),moon,az,34);place(new THREE.CircleGeometry(14,40),halo,az,34,171)}
+ place(new THREE.CircleGeometry(8,40),core,-2.7,30,168);
+ for(let i=0;i<4;i++){const q=place(new THREE.RingGeometry(9+i*2,10.3+i*2,64),ring,-2.7,30,169);q.rotateX(1.2);q.rotateZ(.3);rings.push(q)}
+ const hill=sm(0x8890a8,1);for(let i=0;i<40;i++){const h=7+R()*16;place(new THREE.ConeGeometry(12+R()*12,h,5),hill,i/40*6.283,h/2-3,185+R()*6).rotation.set(0,R()*6,0)}
+ deco={sky,stars,moon,halo,hill,glow,waves,rings};
+}
+function sceneryTick(n){
+ if(!deco)decorate();
+ const D=deco,t=performance.now()/1000;D.sky.position.set(cam.position.x,0,cam.position.z);
+ D.stars.opacity=Math.max(0,n*2-1);D.moon.opacity=n*.95;D.halo.opacity=n*.16;
+ D.hill.color.copy(scene.background).multiplyScalar(.86);
+ D.glow.color.set(0x5b4a38).lerp(new THREE.Color(0xffc46a),n);
+ for(const[q,x,p]of D.waves)q.position.x=x+Math.sin(t*.8+p)*.7;
+ for(const q of D.rings)q.rotateZ(.002);
+ if(P.pos.x>SHORE-.3&&Math.abs(P.pos.z)>1.1)P.pos.x=SHORE-.3;else if(P.pos.x>SHORE+7.6)P.pos.x=SHORE+7.6;
+}
 function updateDay(dt){
  if(started&&state!=='dead')tod+=dt;
  if(tod>=DAY+NIGHT){tod-=DAY+NIGHT;day++}
@@ -459,8 +517,8 @@ function updateDay(dt){
  let n=night?1:Math.max(0,(tod-(DAY-DUSK))/DUSK);
  if(!night&&day>1&&tod<DAWN)n=1-tod/DAWN;
  if(started&&!night&&tod>=DAY-DUSK&&tod-dt<DAY-DUSK)toast('The sun is going down');
- blend(scene.background,SKY,n);scene.fog.color.copy(scene.background);blend(gp.material.color,GND,n);grid.material.color.copy(gp.material.color);
- blend(sun.color,SUN,n);sun.intensity=1.15-0.9*n;hemi.intensity=1-0.7*n;scene.fog.far=78-30*n;
+ blend(scene.background,SKY,n);sceneryTick(n);scene.fog.color.copy(scene.background);blend(gp.material.color,GND,n);grid.material.color.copy(gp.material.color);
+ blend(sun.color,SUN,n);sun.intensity=1.15-0.9*n;hemi.intensity=.85-0.55*n;scene.fog.far=78-30*n;
  if(started){const left=Math.ceil(night?DAY+NIGHT-tod:DAY-tod);$('clock').textContent=(night?'Night ':'Day ')+day+' · '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')}}
 // testing shortcut: tap the clock (or press N) to jump 30 seconds
 const skip=()=>{if(started)tod+=30};$('clock').addEventListener('pointerdown',skip);addEventListener('keydown',e=>{if(e.code==='KeyN')skip()});
